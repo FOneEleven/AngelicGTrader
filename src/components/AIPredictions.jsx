@@ -582,12 +582,15 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           // NO probability; do not discard those rungs on baseline probability.
           const nflNoWeatherReview = leagueFor(p) === 'NFL' && side === 'NO';
           const defensiveReviewCeiling = probability + (nflNoWeatherReview ? 0.30 : 0);
-          if (mode === 'value' && !pieceQuotaFilled) return null;
-          if (mode === 'value') {
+          // Value/high-roller gates describe the selected team's offensive
+          // profile. They must not suppress an NFL NO review, which is being
+          // considered specifically for defensive/weather-driven probability.
+          if (!nflNoWeatherReview && mode === 'value' && !pieceQuotaFilled) return null;
+          if (!nflNoWeatherReview && mode === 'value') {
             const knownPPG = Math.min(Number(stats.team?.pointsPerGame) || Infinity, Number(stats.team?.recent5PPG) || Number(stats.team?.pointsPerGame) || Infinity);
             if (!Number.isFinite(knownPPG) || Number(line.line) > knownPPG * 0.9) return null;
           }
-          if (mode === 'highroller') {
+          if (!nflNoWeatherReview && mode === 'highroller') {
             const teamPPG = Number(stats.team?.pointsPerGame) || 0;
             const opponentPA = Number(stats.opponent?.pointsAllowedPerGame) || 0;
             const shootout = leagueFor(p) === 'NFL' ? teamPPG >= 22 && opponentPA >= 22
