@@ -7,7 +7,7 @@ import { fetchTeamStatistics } from '../lib/sportsStats';
 import { fetchMLBTeamStatistics } from '../lib/mlbStats';
 import { analyzeMarket, analyzeMarketBatch } from '../lib/analyzeMarket';
 import { teamStatsCacheKey, getCachedTeamStats, setCachedTeamStats } from '../lib/teamStatsCache';
-import { getCachedAnalysis, setCachedAnalysis } from '../lib/analysisCache';
+import { getCachedAnalysis, readAnalysisCache, setCachedAnalysis } from '../lib/analysisCache';
 import { appendSystemLogs } from '../lib/systemLogs';
 import { finalInterrogateCandidate } from '../lib/finalInterrogation';
 
@@ -227,6 +227,10 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
     (async () => {
       const restoredStats = {};
       const restoredAnalyses = {};
+      const savedAnalysisCache = await readAnalysisCache(root);
+      const parsedAnalysisEntries = Object.entries(savedAnalysisCache).map(([key, entry]) => {
+        try { return [JSON.parse(key), entry]; } catch { return [null, entry]; }
+      });
       const currentSeason = new Date().getFullYear();
       for (const p of predictions) {
         const league = leagueFor(p);
@@ -248,7 +252,16 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
             closeTime: p.closeTime || null,
             gameTime: p.occurrenceTime || p.gameTime || null,
           };
-          const cached = await getCachedAnalysis(root, analysisKey(market, stats), Number.POSITIVE_INFINITY);
+          const exactKey = analysisKey(market, stats);
+          let cached = savedAnalysisCache[exactKey];
+          // Market asks can refresh independently of the completed model output.
+          // Reuse the saved prediction for the same ticker/line/statistics snapshot.
+          if (!cached?.data?.prediction) {
+            cached = parsedAnalysisEntries.find(([key, entry]) => key &&
+              key.ticker === market.ticker && Number(key.line) === Number(market.line) &&
+              key.statsFetchedAt === stats.fetchedAt && key.teamId === stats.team?.id &&
+              key.opponentId === stats.opponent?.id && entry?.data?.prediction)?.[1] || null;
+          }
           if (cached?.data?.prediction) restoredAnalyses[line.ticker] = cached.data;
         }
       }
