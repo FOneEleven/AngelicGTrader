@@ -354,7 +354,7 @@ async function fetchStartingQbContext(event, selectedTeam, opponentTeam) {
     injuries: (group.injuries || []).map((item) => ({
       player: item.athlete?.displayName || item.athlete?.fullName || item.athlete?.shortName || 'Unknown player',
       position: item.athlete?.position?.abbreviation || item.athlete?.position?.displayName || item.position || '',
-      status: item.status || item.fantasy?.status || item.type?.description || 'Unspecified',
+      status: item.status?.name || item.status?.description || item.status || item.fantasy?.status || item.type?.description || 'Unspecified',
       injury: item.type?.description || item.type?.name || item.details || item.detail || '',
       note: item.shortComment || item.longComment || item.comment || '',
       reportedAt: item.date || item.updatedAt || null,
@@ -365,7 +365,7 @@ async function fetchStartingQbContext(event, selectedTeam, opponentTeam) {
     return names.some((name) => namesMatch(name, selectedTeam));
   }) || null;
   const selectedTeamQuarterbacksOut = (selectedTeamReport?.injuries || []).filter((item) =>
-    /^QB$/i.test(String(item.position)) && /out|injured reserve|ir|inactive/i.test(String(item.status))
+    /(^QB$|quarterback)/i.test(String(item.position)) && /out|injured reserve|ir|inactive/i.test(String(item.status))
   );
   return {
     source: 'ESPN game summary + league-wide injury report',
@@ -557,7 +557,7 @@ async function finalInterrogate(body) {
     policy: {
       opponentStrengthMotivation: 'If BOTH team percentiles are >=78, apply -3 pp. If BOTH are <=64, apply +3 pp. Otherwise 0; unknown percentile means 0.',
       weatherMotivation: 'NFL ONLY. Weather is never a factor in NBA and must contribute exactly 0 pp for NBA. For NFL, use supplied game-time Open-Meteo data. Gusts 25–29 mph: 2 pp; 30 mph or higher: 5 pp of defensive-friendly adjustment. Precipitation severity is exclusive: heavy rain 2 pp, freezing precipitation 5 pp, ice/freezing rain 10 pp of defensive-friendly adjustment (use only the most severe applicable category). Stack precipitation with wind. Indoor stadium: 0 pp. Missing forecast: 0 and disclose unknown. These are positive adjustments to the NO side; when represented as probabilityYes, subtract them from YES probability, so NO receives the exact inverse positive benefit.',
-      startingQuarterbackMotivation: 'Use supplied ESPN summary, roster/depth-chart evidence AND the structured league-wide ESPN injury report. Explicitly identify the selected team's QB injuries and statuses. If the confirmed starting QB is listed Out, Injured Reserve, or inactive, set startingQbAvailable=false and apply -12 pp. Do not assume a QB is available merely because he remains on the active roster. If the injury feed confirms a starting QB is out but the backup starter is playing, assess the offense using the backup and explain the downgrade. If the feed does not identify the starter or his status, use null and 0 pp; never guess. Only return false if evidence confirms the starter unavailable or no starter is designated. Unknown evidence means null and 0 pp; never guess.',
+      startingQuarterbackMotivation: 'Use supplied ESPN game summary, roster/depth-chart evidence, and the structured league-wide ESPN injury report. Identify the selected team's established starting QB by name. If that QB is listed Out, Injured Reserve, or inactive, set startingQbAvailable=false and apply -12 pp. Explicitly identify the backup expected to start and assess the offense using the backup’s experience and performance. If the starter cannot be identified or his current status is unverified, use null and 0 pp. Never infer availability from active-roster membership alone.',
       objective: 'Serious, competitive contests with strong fantasy upside.',
     },
   };
