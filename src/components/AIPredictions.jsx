@@ -242,6 +242,8 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
   useEffect(() => {
     if (!root || !marketsLoaded || scanRequest?.requestId || !predictions.length) return undefined;
     let cancelled = false;
+    setBatchStatus({ phase: 'cache-read', message: 'Reading saved team statistics and completed model ladders from metadata. No new analysis request is being started.', batch: 0, total: 0, ladders: 0, lines: 0 });
+    setProgress('Restoring completed model analysis from metadata…');
     (async () => {
       const restoredStats = {};
       const restoredAnalyses = {};
@@ -774,7 +776,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
         const scoreboardText = scoreboard.verified
           ? 'scoreboard=' + (scoreboard.source || 'verified') + '/' + (scoreboard.status || 'UNKNOWN') + ' · event=' + (scoreboard.event?.eventId || scoreboard.eventId || 'identified')
           : 'scoreboard=UNVERIFIED · ' + (scoreboard.reason || reviewError || 'no event verification details');
-        const reviewDetails = [...(interrogation.risks || []), ...(interrogation.missingData || []), interrogation.startingQbRationale, reviewError].filter(Boolean).join('; ');
+        const reviewDetails = [...(interrogation.risks || []), ...(interrogation.missingData || []), interrogation.startingQbRationale, review?.audit?.injuryReportAvailable === false ? 'ESPN injury report unavailable: ' + (review.audit.injuryReportError || 'no details') : '', ...(review?.audit?.selectedTeamQuarterbacksOut || []).map((item) => 'QB out: ' + item.player + ' (' + item.status + '; ' + item.injury + ')'), reviewError].filter(Boolean).join('; ');
         updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FINAL INTERROGATION' + (review?.cacheHit ? ' · LADDER CACHE HIT (7m)' : '') + ' · ' + candidate.team + ' · ' + candidate.side + ' ' + candidate.line + ' · verdict=' + verdict + ' · baseline side probability=' + (Number(candidate.probability) * 100).toFixed(1) + '% · final side probability=' + (sideProbability * 100).toFixed(1) + '% · payout=' + Number(candidate.payoutMultiple || 0).toFixed(2) + 'x · ask=' + (Number(candidate.ask) * 100).toFixed(1) + '¢ · motivation=' + (motivationPoints > 0 ? '+' : '') + motivationPoints + 'pp (' + motivationText + ') · opponent=' + opponentPercentile + ' percentile · ' + scoreboardText + ' · ' + (interrogation.closingTimeAssessment || 'pregame checked') + (reviewDetails ? ' · review details=' + reviewDetails : '') }]);
       }
       if (interrogatedCandidates.length) onActivity?.('CANDIDATES_INTERROGATED', interrogatedCandidates.length + ' qualified candidates saved to Records and Prediction History for ' + seasonProfile.name);
