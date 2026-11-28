@@ -140,7 +140,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
         setRecords(all.filter((item) => !['dashboard-record', 'play-box'].includes(item.source)).map((item) => {
           const analyzedAt = Date.parse(item.singleLineAnalyzedAt || item.finalInterrogatedAt || item.timestamp || '');
           const stale = item.isQualifiedCandidate === true && (!Number.isFinite(analyzedAt) || Date.now() - analyzedAt >= 10 * 60 * 1000);
-          return { ...item, analysisBlocked: stale || (item.isQualifiedCandidate === true && String(item.finalVerdict || 'REVIEW').toUpperCase() === 'REVIEW') };
+          return { ...item, analysisBlocked: stale };
         }));
       }
     })().catch(() => { if (!cancelled) setRecords([]); });
@@ -152,7 +152,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       if (!item.isQualifiedCandidate) return item;
       const analyzedAt = Date.parse(item.singleLineAnalyzedAt || item.finalInterrogatedAt || item.timestamp || '');
       const stale = !Number.isFinite(analyzedAt) || Date.now() - analyzedAt >= 10 * 60 * 1000;
-      return { ...item, analysisBlocked: stale || String(item.finalVerdict || 'REVIEW').toUpperCase() === 'REVIEW' };
+      return { ...item, analysisBlocked: stale };
     })), 15000);
     return () => window.clearInterval(timer);
   }, []);
@@ -210,7 +210,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     const committed = selectedPiece ? pieceCommitments[selectedPiece.id] === true : false;
     const alreadyPlaced = !!r.placedTradeId || placedRecordIds.includes(r.id);
     const queuedForPiece = playBox.some((item) => item.profileId === selectedId && item.sourceRecordId === r.id);
-    const reviewAllowsQueue = !r.isQualifiedCandidate || (!r.analysisBlocked && String(r.finalVerdict || '').toUpperCase() === 'KEEP');
+    const reviewAllowsQueue = !r.isQualifiedCandidate || !r.analysisBlocked;
     const canQueueSelection = !!selectedPiece && reviewAllowsQueue && !committed && !alreadyPlaced && !!r.ticker && price > 0 && price < 100 && (selectedPiece.paperMode === true || kalshiConnected);
     const modelProbability = r.finalSideProbability != null
       ? Number(r.finalSideProbability) * 100
