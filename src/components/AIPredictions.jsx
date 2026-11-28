@@ -106,7 +106,7 @@ function analysisKey(market, stats) {
   });
 }
 
-export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQueueSelection, onScanResolved, autoPlayActive = false }) {
+export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQueueSelection, onScanResolved, onAnalyzePiece, autoPlayActive = false }) {
   const [markets, setMarkets] = useState([]);
   const [marketsLoaded, setMarketsLoaded] = useState(false);
   const [trades, setTrades] = useState([]);
@@ -1056,6 +1056,13 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
             <label htmlFor="active-season-piece">Active season piece</label>
             <select id="active-season-piece" value={selectedPieceId} onChange={(e) => { const id = e.target.value; const profile = seasonProfiles.find((item) => item.id === id); setSelectedPieceId(id); if (profile) { setSeasonProfile(profile); setSeason(profile.season); setPiecePrompt(profile.piecePrompt || profile.pieceMessages?.filter((item) => item.role === 'user').slice(-1)[0]?.content || ''); setStatsByKey({}); setStatsResolved(false); setAnalyses({}); setAnalysisErrors({}); setAutoRetryCount(0); setFinalProbabilities({}); handledScanRef.current = null; setBatchStatus({ phase: 'cache-read', message: 'Loading this piece and restoring its saved model analysis from metadata.', batch: 0, total: 0, ladders: 0, lines: 0 }); setProgress('Restoring saved metadata for ' + profile.name); } }}>{seasonProfiles.filter((profile) => profile.activePlayer !== false).map((profile) => <option key={profile.id} value={profile.id}>{profile.name} · {profile.selectionStrategy || "standard"}</option>)}</select>
             <div className="piece-instruction-current"><b>Saved piece instruction</b><span>{piecePrompt || 'No instruction saved. Open the piece avatar on Dashboard or Game Day to send it a message.'}</span></div>
+            <button
+              type="button"
+              className="secondary-btn"
+              style={{width:'100%',marginTop:12,justifyContent:'center'}}
+              disabled={!seasonProfile || seasonProfile.activePlayer === false || busy || !predictions.length}
+              onClick={() => onAnalyzePiece?.(seasonProfile)}
+            >Run Analysis</button>
           </div>
           <div className="notice" role="status" aria-live="polite" style={{display:'block',minWidth:0,minHeight:138,boxSizing:'border-box',overflow:'visible',position:'relative'}}>
             <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>
