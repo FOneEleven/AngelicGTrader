@@ -18,7 +18,7 @@ function makeToken() {
 }
 function money(value) { return '$' + (Number(value) || 0).toFixed(2); }
 
-export default function Recommendations({ dataFolder, paperMode: currentPaperMode = true, kalshiAccount, onActivity, onStartWeek, onNavigate }) {
+export default function Recommendations({ dataFolder, paperMode: currentPaperMode = true, kalshiAccount, onModeChange, onActivity, onStartWeek, onNavigate }) {
   const root = dataFolder?.handle;
   const [balance, setBalance] = useState('0');
   const walletConnected = Boolean(kalshiAccount?.connected);
@@ -98,6 +98,7 @@ export default function Recommendations({ dataFolder, paperMode: currentPaperMod
     <div className="page-heading"><div><div className="eyebrow">WORKSPACE</div><h1>Season Manager</h1><p>Create, configure, and divide season pieces. Each piece controls its own share of season funds.</p></div></div>
     {!root && <div className="notice"><div className="notice-icon"><WalletCards size={18}/></div><div><b>Connect a data folder</b><span>Season profiles and balances are saved locally.</span></div></div>}
     {error && <div className="notice error-notice"><b>{error}</b></div>}
+    {seasons.length === 0 && <div className="notice" role="note"><div className="notice-icon"><WalletCards size={18}/></div><div><b>Start with a committed season piece</b><span>Commit a season (season piece), then open the piece and select a strategy before running analysis.</span></div></div>}
     <section className="panel season-create-panel">
       <div className="panel-heading"><div><h2>Create a season</h2><p>Randomize the statue and base until you find the piece you want.</p></div><span className="status-pill">{paperMode ? 'PAPER SEASON' : 'LIVE SEASON'}</span></div>
       <div className="season-create-layout">
@@ -108,9 +109,9 @@ export default function Recommendations({ dataFolder, paperMode: currentPaperMod
           <button className="secondary-btn" onClick={cyclePiece} disabled={busy}><RefreshCw size={14}/> Cycle to another piece</button>
         </div>
         <div className="season-create-controls">
-          <label htmlFor="season-balance">Starting season balance <small>{walletConnected ? 'Available Kalshi balance: ' + money(availableBalance) : 'No wallet connected · paper allocation'}</small></label>
+          <label htmlFor="season-balance">Commit season balance <small>{paperMode ? 'Paper season: no balance limit.' : 'Live season: allocation cannot exceed available Kalshi balance (' + money(availableBalance) + ').'}</small></label>
           <div className="season-balance-input"><span>$</span><input id="season-balance" type="number" min="0" max={!paperMode && walletConnected ? availableBalance : undefined} step="0.01" value={balance} onChange={(e) => setBalance(e.target.value)} placeholder="0.00"/></div>
-          <div className="season-mode-card"><span className={paperMode ? 'live-dot' : 'live-dot live'}></span><div><b>{paperMode ? 'Paper season' : 'Live season'}</b><small>Uses the current Paper/Live mode setting from the app header.</small></div></div>
+          <div className="season-mode-card"><span className={paperMode ? 'live-dot' : 'live-dot live'}></span><div style={{flex:1}}><b>{paperMode ? 'Paper season' : 'Live season'}</b><small>{paperMode ? 'No Kalshi balance limit for paper season pieces.' : 'Live season pieces require available Kalshi balance.'}</small></div><button type="button" className="secondary-btn" style={{marginLeft:'auto',whiteSpace:'nowrap'}} disabled={!paperMode && !walletConnected} onClick={() => onModeChange?.(!paperMode)}>{paperMode ? 'Switch to Live' : 'Switch to Paper'}</button></div>
           <div className="season-name-preview"><small>GENERATED SEASON NAME</small><b>{token.name}</b><span>Piece value and default quota: {money(balance)}</span></div>
           <button className="primary-btn season-commit" disabled={!root || (!paperMode && !walletConnected) || busy || (!paperMode && walletConnected && Number(balance) > availableBalance) || Number(balance) <= 0} onClick={commitSeason}><PlusCircle size={16}/>{busy ? 'Creating season…' : paperMode && !walletConnected ? 'Create paper season' : 'Commit season'}</button>
           {created && <div className="season-success">Created {created.name} · Season {created.season}</div>}
