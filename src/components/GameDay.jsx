@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Trophy, RefreshCw, Users, CalendarDays } from 'lucide-react';
 import SeasonPieceEntry from './SeasonPieceEntry';
 import { listSeasonProfiles, readSeasonTrades, updateSeasonProfile, advanceSeasonWeek, confirmedWalletReturns, readInactivePieces, readPlayBox, writePlayBox, archiveInactivePiece } from '../lib/dataModel';
+import { readCache as readMarketCache } from '../lib/marketCache';
 
 const FILTERS = [{ id: 'active', label: 'Active' }, { id: 'all', label: 'All' }, { id: 'winners', label: 'Highest winners' }];
 const isLoss = (trade) => /^(lost|loss|settled_loss|settled-loss)$/i.test(String(trade.outcome || trade.status || '')) || Number(trade.earnings ?? trade.profit ?? 0) < 0;
@@ -14,6 +15,15 @@ function formatLocalEventTime(value) {
     weekday: 'short', month: 'short', day: 'numeric',
     hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
   });
+}
+
+function formatScheduleTimes(record) {
+  const eventTime = record?.occurrenceTime || record?.gameTime || record?.eventTime;
+  const closeTime = record?.closeTime || record?.expectedExpiration;
+  return [
+    eventTime ? 'EVENT · ' + formatLocalEventTime(eventTime) : '',
+    closeTime ? 'CLOSE · ' + formatLocalEventTime(closeTime) : '',
+  ].filter(Boolean);
 }
 
 function EarningsGraph({ pieces }) {
@@ -71,7 +81,24 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
     try {
       let nextProfiles = await listSeasonProfiles(root);
       setInactivePieces(await readInactivePieces(root));
-      const entries = await Promise.all(nextProfiles.map(async (profile) => [profile.id, await readSeasonTrades(root, profile)]));
+      const { markets: cachedMarkets } = await readMarketCache(root);
+      const marketByTicker = new Map(cachedMarkets.map((market) => [market.ticker, market]));
+      const enrichTimes = (record) => {
+        const market = marketByTicker.get(record?.ticker);
+        if (!market) return record;
+        return {
+          ...record,
+          occurrenceTime: record.occurrenceTime || market.occurrenceTime || '',
+          gameTime: record.gameTime || market.occurrenceTime || '',
+          closeTime: record.closeTime || market.closeTime || '',
+          expectedExpiration: record.expectedExpiration || market.expectedExpiration || '',
+        };
+      };
+      nextProfiles = nextProfiles.map((profile) => ({
+        ...profile,
+        selectedLines: (profile.selectedLines || []).map(enrichTimes),
+      }));
+      const entries = await Promise.all(nextProfiles.map(async (profile) => [profile.id, (await readSeasonTrades(root, profile)).map(enrichTimes)]));
       const map = Object.fromEntries(entries);
       const firstWeekProfiles = new Set();
       for (const profile of [...nextProfiles]) {
@@ -228,7 +255,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
       <div className="panel-heading"><div><h2>Next scheduled week</h2><p>Only records linked to their own season piece appear here.</p></div><CalendarDays size={18}/></div>
       {visiblePieces.filter((p) => p.activePlayer !== false).map((piece) => {
         const matches = piece.trades.filter((trade) => trade.week === (piece.nextScheduledWeek || 'week1'));
-        return <div className="game-day-schedule-piece" key={piece.id}><div><b>{piece.name}</b><small>{piece.nextScheduledWeek || 'week1'}</small></div>{matches.length ? matches.map((trade) => <div className="game-day-match" key={trade.id}><b>{trade.matchup}</b><span>{[trade.market, trade.side, trade.status, (trade.occurrenceTime || trade.gameTime || trade.eventTime ? 'EVENT · ' + formatLocalEventTime(trade.occurrenceTime || trade.gameTime || trade.eventTime) : (trade.closeTime || trade.expectedExpiration ? 'CLOSE · ' + formatLocalEventTime(trade.closeTime || trade.expectedExpiration) : ''))].filter(Boolean).join(' · ')}</span></div>) : piece.selectedLines?.[0] ? <div className="game-day-match"><b>{piece.selectedLines[0].team || piece.selectedLines[0].event || piece.selectedLines[0].ticker}</b><span>{[piece.selectedLines[0].league, piece.selectedLines[0].line, piece.selectedLines[0].side, (piece.selectedLines[0].occurrenceTime || piece.selectedLines[0].gameTime || piece.selectedLines[0].eventTime ? 'EVENT · ' + formatLocalEventTime(piece.selectedLines[0].occurrenceTime || piece.selectedLines[0].gameTime || piece.selectedLines[0].eventTime) : (piece.selectedLines[0].closeTime || piece.selectedLines[0].expectedExpiration ? 'CLOSE · ' + formatLocalEventTime(piece.selectedLines[0].closeTime || piece.selectedLines[0].expectedExpiration) : '')), piece.selectedLines[0].playBoxStatus === 'in-play-box' ? 'IN PLAY BOX' : piece.selectedLines[0].playBoxStatus === 'committed' || String(piece.selectionResolution?.status || '').toLowerCase() === 'committed' ? (piece.paperMode === true ? 'PAPER POSITION · AWAITING SETTLEMENT' : 'LIVE ORDER · AWAITING RESOLUTION') : 'SELECTED · NOT COMMITTED'].filter(Boolean).join(' · ')}</span></div> : <span className="game-day-no-matches">No records assigned to this piece for this week yet.</span>}</div>;
+        return <div className="game-day-schedule-piece" key={piece.id}><div><b>{piece.name}</b><small>{piece.nextScheduledWeek || 'week1'}</small></div>{matches.length ? matches.map((trade) => <div className="game-day-match" key={trade.id}><b>{trade.matchup}</b><span>{[trade.market, trade.side, trade.status, ...formatScheduleTimes(trade)].filter(Boolean).join(' · ')}</span></div>) : piece.selectedLines?.[0] ? <div className="game-day-match"><b>{piece.selectedLines[0].team || piece.selectedLines[0].event || piece.selectedLines[0].ticker}</b><span>{[piece.selectedLines[0].league, piece.selectedLines[0].line, piece.selectedLines[0].side, ...formatScheduleTimes(piece.selectedLines[0]), piece.selectedLines[0].playBoxStatus === 'in-play-box' ? 'IN PLAY BOX' : piece.selectedLines[0].playBoxStatus === 'committed' || String(piece.selectionResolution?.status || '').toLowerCase() === 'committed' ? (piece.paperMode === true ? 'PAPER POSITION · AWAITING SETTLEMENT' : 'LIVE ORDER · AWAITING RESOLUTION') : 'SELECTED · NOT COMMITTED'].filter(Boolean).join(' · ')}</span></div> : <span className="game-day-no-matches">No records assigned to this piece for this week yet.</span>}</div>;
       })}
       {!visiblePieces.some((p) => p.activePlayer !== false) && <div className="empty-state"><Users size={22}/><b>No active pieces in this view</b></div>}
     </section>
