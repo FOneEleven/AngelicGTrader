@@ -556,6 +556,98 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           const line = prediction.lines.find((item) => item.ticker === record.ticker);
           const stats = statsByKey[prediction.key];
           if (!stats?.team || !stats?.opponent) throw new Error('Current team and opponent statistics are not available for this matchup.');
+          const side = String(record.side || 'YES').toUpperCase();
+          const storedProbability = Number(record.modelProbability ?? record.probability);
+          const probability = Number.isFinite(storedProbability)
+            ? (storedProbability > 1 ? storedProbability / 100 : storedProbability)
+            : null;
+          const storedPrice = Number(record.price);
+          const ask = Number.isFinite(storedPrice) && storedPrice > 0
+            ? storedPrice / 100
+            : askFor(line, side);
+          if (probability == null || probability < 0 || probability > 1 || ask == null || ask <= 0 || ask >= 1) {
+            throw new Error('The saved line probability or executable price is invalid. Run the normal ladder analysis first.');
+          }
+          const league = leagueFor(prediction);
+          const market = {
+            ticker: line.ticker,
+            title: prediction.team + ' over ' + line.line + (league === 'MLB' ? ' runs' : ' points'),
+            league, team: prediction.team, opponent: stats.opponent.name || '',
+            line: line.line, yesAsk: line.yesAsk, noAsk: line.noAsk,
+            closeTime: prediction.closeTime || null,
+            gameTime: prediction.occurrenceTime || prediction.gameTime || null,
+          };
+          const candidate = {
+            predictionKey: prediction.key, ticker: line.ticker, event: prediction.event,
+            team: prediction.team, league, line: line.line, side, probability, ask,
+            payoutMultiple: ask > 0 ? 1 / ask : 0, edge: probability - ask,
+            strategy: seasonProfile.selectionStrategy || seasonProfile.strategy || 'standard',
+            risk: seasonProfile.riskPreference || 'probability',
+          };
+          const baselineProbabilityYes = side === 'YES' ? probability : 1 - probability;
+          setProgress('Final interrogation · ' + prediction.team + ' · ' + side + ' ' + line.line);
+          const review = await finalInterrogateCandidate({
+            candidate, market,
+            teamStats: { ...stats.team, modelInputs: stats.modelInputs, recentGames: stats.recentGames, dataQuality: stats.dataQuality },
+            opponentStats: stats.opponent,
+            baselinePrediction: { probabilityYes: baselineProbabilityYes },
+            pieceInstruction: piecePrompt || seasonProfile.piecePrompt || '',
+            season: stats.season || new Date().getFullYear(),
+            root,
+          });
+          let verdict = review.verdict || 'REVIEW';
+          const finalProbabilityValue = Number(review?.interrogation?.probabilityYes);
+          if (!Number.isFinite(finalProbabilityValue) || finalProbabilityValue < 0 || finalProbabilityValue > 1) {
+            throw new Error('Final interrogation did not return a valid probability.');
+          }
+          const finalProbability = finalProbabilityValue;
+          const finalSideProbability = side === 'YES' ? finalProbability : 1 - finalProbability;
+          const confirmedReturns = confirmedWalletReturns(await readSeasonTrades(root, seasonProfile));
+          const condition = activeWorthCondition(seasonProfile, confirmedReturns);
+          const mode = seasonProfile.strategiesByWorthCondition?.[condition] || seasonProfile.selectionStrategy || 'standard';
+          const risk = seasonProfile.riskByWorthCondition?.[condition] || seasonProfile.riskPreference || 'probability';
+          const gates = { standard: { probability: 0.76, payout: 1.34 }, value: { probability: 0.70, payout: 1.51 }, highroller: { probability: 0.61, payout: 1.67 } };
+          const gate = { ...(gates[mode] || gates.standard) };
+          if (risk === 'probability') gate.payout = 1.20;
+          if (risk === 'value') gate.probability = Math.max(0.5, gate.probability - 0.06);
+          if (verdict === 'KEEP' && finalSideProbability < (league === 'MLB' ? 0.90 : gate.probability)) verdict = 'REJECT';
+          if (verdict === 'KEEP' && finalSideProbability <= ask) verdict = 'REJECT';
+          if (verdict === 'KEEP' && league !== 'MLB' && candidate.payoutMultiple < gate.payout) verdict = 'REJECT';
+          if (verdict === 'KEEP' && !['A', 'B'].includes(review?.interrogation?.matchupGrade)) verdict = 'REJECT';
+          const analyzedAt = new Date().toISOString();
+          const updated = await updateQualifiedCandidate(root, record.id, {
+            finalVerdict: verdict, finalProbabilityYes: finalProbability,
+            finalSideProbability, finalEdge: finalSideProbability - ask,
+            finalInterrogation: review, finalInterrogatedAt: analyzedAt,
+            singleLineAnalyzedAt: analyzedAt, analysisBlocked: false,
+            status: 'qualified-' + String(verdict).toLowerCase(),
+            modelProbability: probability, marketProbability: ask, edge: probability - ask,
+            price: Math.round(ask * 100),
+          });
+          if (!updated) throw new Error('The review record could not be updated in metadata.');
+          onActivity?.('SINGLE_LINE_ANALYSIS', record.ticker + ' ' + side + ' final-interrogated · verdict=' + verdict);
+          setProgress('Final interrogation complete · ' + verdict + '. The individual line was updated; no ladder analysis or game selection was run.');
+          setBatchStatus({ phase: 'complete', message: 'Only this line was final-interrogated and its probability was saved.', batch: 1, total: 1, ladders: 1, lines: 1 });
+          finishScan({ profileId: seasonProfile.id, selected: false, reason: 'single-line-analysis-complete' });
+        } catch (error) {
+          setError(error.message || 'Single-line final interrogation failed');
+          setBatchStatus({ phase: 'error', message: error.message || 'Single-line final interrogation failed', batch: 0, total: 0, ladders: 0, lines: 0 });
+          finishScan({ profileId: seasonProfile.id, selected: false, reason: 'single-line-analysis-failed' });
+        } finally { setBusy(false); }
+      })();
+      return;
+    }
+    (async () => {
+        setBusy(true); setError('');
+        try {
+          const records = await readDashboardRecords(root);
+          const record = records.find((item) => item.id === scanRequest.targetRecordId);
+          if (!record) throw new Error('The Dashboard review record could not be found.');
+          const prediction = predictions.find((item) => item.lines?.some((line) => line.ticker === record.ticker));
+          if (!prediction) throw new Error('The selected market is no longer in the active prediction dataset.');
+          const line = prediction.lines.find((item) => item.ticker === record.ticker);
+          const stats = statsByKey[prediction.key];
+          if (!stats?.team || !stats?.opponent) throw new Error('Current team and opponent statistics are not available for this matchup.');
           const league = leagueFor(prediction);
           const market = { ticker: line.ticker, title: prediction.team + ' over ' + line.line + (league === 'MLB' ? ' runs' : ' points'), league, team: prediction.team, opponent: stats.opponent.name || '', line: line.line, yesAsk: line.yesAsk, noAsk: line.noAsk, closeTime: prediction.closeTime || null, gameTime: prediction.occurrenceTime || prediction.gameTime || null };
           setProgress('Single-line analysis · ' + prediction.team + ' · ' + record.side + ' ' + line.line);
