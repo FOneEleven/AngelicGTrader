@@ -274,7 +274,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
       if (!cancelled) updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'METADATA RESTORE FAILED · ' + (error.message || String(error)) }]);
     });
     return () => { cancelled = true; };
-  }, [root, marketsLoaded, predictionDatasetSignature, scanRequest?.requestId]);
+  }, [root, marketsLoaded, predictionDatasetSignature, seasonProfile?.id, scanRequest?.requestId]);
 
 
   useEffect(() => {
