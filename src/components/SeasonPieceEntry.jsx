@@ -43,7 +43,9 @@ export default function SeasonPieceEntry({ profile, earnings = 0, onUpdate, onSt
   const inPlayBox = profile.selectedLines?.[0]?.playBoxStatus === 'in-play-box';
   const paperCommitted = profile.selectedLines?.[0]?.playBoxStatus === 'committed' && String(profile.selectionResolution?.status || '').toLowerCase() === 'committed';
   const pendingResolution = (profile.selectedLines?.[0]?.playBoxStatus === 'committed' && profile.selectionResolution?.status === 'committed') || paperCommitted;
-  const selectionPending = selectedGame || inPlayBox || pendingResolution;
+  // A selection alone is not a commitment. Only a staged Play Box item or
+  // an actually committed position should lock these controls.
+  const selectionPending = inPlayBox || pendingResolution;
   const messages = Array.isArray(profile.pieceMessages) ? profile.pieceMessages : [];
 
   async function sendMessage(event) {
