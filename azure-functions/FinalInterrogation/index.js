@@ -331,7 +331,63 @@ async function fetchGameWeather(league,event){
  const windPenalty=gm==null||gm<25?0:gm>=30?5:2,heavyRainPenalty=heavyRain?2:0,freezingPenalty=freezing?5:0,icePenalty=ice?10:0,precipitationPenalty=ice?10:freezing?5:heavyRain?2:0;
  return {available:true,indoor:false,venue:venue[0],temperatureF:tf==null?null:Math.round(tf),windGustMph:gm==null?null:Math.round(gm),precipitationMm:precip,rainMm:rain,snowfallCm:snow,weatherCode:code,heavyRain,freezing,ice,windPenaltyPoints:windPenalty,heavyRainPenaltyPoints:heavyRainPenalty,freezingPenaltyPoints:freezingPenalty,icePenaltyPoints:icePenalty,precipitationPenaltyPoints:precipitationPenalty,penaltyPoints:windPenalty+precipitationPenalty,source:'Open-Meteo',forecastFor:event.eventStartTime};
 }
-async function fetchStartingQbContext(event){const url=new URL(ESPN_BASE+'/football/nfl/summary');url.searchParams.set('event',String(event.eventId));try{const d=await fetchJson(url.toString(),12000);return {source:'ESPN game summary',injuries:d.injuries||[],rosters:d.rosters||[],depthCharts:d.depthCharts||d.depthcharts||[],gameInfo:d.gameInfo||{}};}catch(e){return {source:'ESPN game summary',unavailable:true,reason:e.message||String(e)};}}
+async function fetchStartingQbContext(event, selectedTeam, opponentTeam) {
+  const summaryUrl = new URL(ESPN_BASE + '/football/nfl/summary');
+  summaryUrl.searchParams.set('event', String(event.eventId));
+  const injuriesUrl = new URL(ESPN_BASE + '/football/nfl/injuries');
+  const [summaryResult, injuryResult] = await Promise.allSettled([
+    fetchJson(summaryUrl.toString(), 12000),
+    fetchJson(injuriesUrl.toString(), 12000),
+  ]);
+  const summary = summaryResult.status === 'fulfilled' ? summaryResult.value : null;
+  const injuryFeed = injuryResult.status === 'fulfilled' ? injuryResult.value : null;
+  const groups = Array.isArray(injuryFeed?.injuries) ? injuryFeed.injuries : [];
+  const eventTeams = [
+    { label: 'selected team', names: [selectedTeam, ...(event.homeTeam || []), ...(event.awayTeam || [])] },
+    { label: 'opponent', names: [opponentTeam] },
+  ];
+  const relevantTeams = groups.filter((group) => {
+    const t = group.team || {};
+    const groupNames = [t.displayName, t.shortDisplayName, t.name, t.abbreviation, t.location, t.nickname].filter(Boolean);
+    return groupNames.some((groupName) =>
+      [selectedTeam, opponentTeam, ...(event.homeTeam || []), ...(event.awayTeam || [])]
+        .filter(Boolean).some((eventName) => namesMatch(groupName, eventName))
+    );
+  }).map((group) => ({
+    team: group.team || {},
+    injuries: (group.injuries || []).map((item) => ({
+      player: item.athlete?.displayName || item.athlete?.fullName || item.athlete?.shortName || 'Unknown player',
+      position: item.athlete?.position?.abbreviation || item.athlete?.position?.displayName || item.position || '',
+      status: item.status || item.fantasy?.status || item.type?.description || 'Unspecified',
+      injury: item.type?.description || item.type?.name || item.details || item.detail || '',
+      note: item.shortComment || item.longComment || item.comment || '',
+      reportedAt: item.date || item.updatedAt || null,
+    })),
+  }));
+  const selectedTeamReport = relevantTeams.find((entry) => {
+    const names = [entry.team.displayName, entry.team.shortDisplayName, entry.team.name, entry.team.abbreviation].filter(Boolean);
+    return names.some((name) => namesMatch(name, selectedTeam));
+  }) || null;
+  const selectedTeamQuarterbacksOut = (selectedTeamReport?.injuries || []).filter((item) =>
+    /^QB$/i.test(String(item.position)) && /out|injured reserve|ir|inactive/i.test(String(item.status))
+  );
+  return {
+    source: 'ESPN game summary + league-wide injury report',
+    summaryAvailable: !!summary,
+    summaryError: summaryResult.status === 'rejected' ? (summaryResult.reason?.message || String(summaryResult.reason)) : null,
+    injuries: summary?.injuries || [],
+    rosters: summary?.rosters || [],
+    depthCharts: summary?.depthCharts || summary?.depthcharts || [],
+    gameInfo: summary?.gameInfo || {},
+    leagueInjuryReport: {
+      available: !!injuryFeed,
+      reportedAt: injuryFeed?.timestamp || injuryFeed?.asOf || injuryFeed?.season?.year || null,
+      relevantTeams,
+      selectedTeamQuarterbacksOut,
+      error: injuryResult.status === 'rejected' ? (injuryResult.reason?.message || String(injuryResult.reason)) : null,
+    },
+  };
+}
 
 function eligibilityResult(verdict, reason, market, scoreboard) {
   const event = scoreboard?.event || {};
@@ -443,7 +499,7 @@ async function finalInterrogate(body) {
   }
   const delayed = scoreboardStartMs <= Date.now();
   const weather = await fetchGameWeather(league, liveEvent).catch(e => ({available:false,reason:e.message||String(e),penaltyPoints:0}));
-  const startingQbContext = league === 'NFL' ? await fetchStartingQbContext(liveEvent) : null;
+  const startingQbContext = league === 'NFL' ? await fetchStartingQbContext(liveEvent, team, opponent) : null;
 
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error('OPENAI_API_KEY is not configured');
@@ -505,7 +561,7 @@ async function finalInterrogate(body) {
     policy: {
       opponentStrengthMotivation: 'If BOTH team percentiles are >=78, apply -3 pp. If BOTH are <=64, apply +3 pp. Otherwise 0; unknown percentile means 0.',
       weatherMotivation: 'NFL ONLY. Weather is never a factor in NBA and must contribute exactly 0 pp for NBA. For NFL, use supplied game-time Open-Meteo data. Gusts 25–29 mph: 2 pp; 30 mph or higher: 5 pp of defensive-friendly adjustment. Precipitation severity is exclusive: heavy rain 2 pp, freezing precipitation 5 pp, ice/freezing rain 10 pp of defensive-friendly adjustment (use only the most severe applicable category). Stack precipitation with wind. Indoor stadium: 0 pp. Missing forecast: 0 and disclose unknown. These are positive adjustments to the NO side; when represented as probabilityYes, subtract them from YES probability, so NO receives the exact inverse positive benefit.',
-      startingQuarterbackMotivation: 'Use supplied ESPN summary injury/roster/depth-chart evidence. If the team lacks its starting QB for this game, apply -12 pp. Only return false if evidence confirms the starter unavailable or no starter is designated. Unknown evidence means null and 0 pp; never guess.',
+      startingQuarterbackMotivation: 'Use supplied ESPN summary, roster/depth-chart evidence AND the structured league-wide ESPN injury report. Explicitly identify the selected team's QB injuries and statuses. If the confirmed starting QB is listed Out, Injured Reserve, or inactive, set startingQbAvailable=false and apply -12 pp. Do not assume a QB is available merely because he remains on the active roster. If the injury feed confirms a starting QB is out but the backup starter is playing, assess the offense using the backup and explain the downgrade. If the feed does not identify the starter or his status, use null and 0 pp; never guess. Only return false if evidence confirms the starter unavailable or no starter is designated. Unknown evidence means null and 0 pp; never guess.',
       objective: 'Serious, competitive contests with strong fantasy upside.',
     },
   };
@@ -552,7 +608,7 @@ OPPONENT QUALITY AND MOTIVATION:
 MATCHUP AND VERDICT:
 - Assess normal rotation, competitive intensity, pace, scoring environment, usage/volume, recent form, and fantasy upside from supplied evidence.
 - Do not invent player projections, injuries, standings, or rotation news.
-- Evaluate startingQbAvailable from supplied ESPN summary. Return false only if the starting QB is confirmed unavailable; true if confirmed available; null if unverified. Explain in startingQbRationale.
+- Evaluate startingQbAvailable from the ESPN summary AND league-wide injury report. Return false if the team's established starting QB is listed Out, Injured Reserve, or inactive; true if confirmed available; null if the starting QB cannot be identified or his status is unverified. Explicitly cite the player's name, position, status, and injury from the structured report in startingQbRationale. If an injured starter is replaced by a backup, evaluate scoring expectations using the backup's actual role and experience.
 - MATCHUP NOTES MUST SUPPORT BOTH SIDES because one matchup review is shared across every YES/NO contract in the ladder cache. Populate BOTH perspectives in every response: defensiveAssessment and defensiveInjuries for the opposing defense, plus offensiveAvailability for the selected team's offense; AND opposingOffenseAssessment, opposingOffenseInjuries, and opposingOffenseAvailability for the opponent's offense. Prediction History will display the relevant perspective for the contract side: YES shows the defensive review; NO shows the opposing-offense review. Never substitute a defense review for the NO-side opposing-offense review. Use only supplied team/opponent statistics and ESPN game-summary evidence; if a fact is not verified, say so and leave injury arrays empty. Never infer an injury or availability status.
 - Explicitly account for structured weather data only in NFL. NBA weather must have no effect on motivation or probability. In NFL, inclement weather is defensive-friendly: it increases NO probability and decreases YES probability by the same percentage points. Unavailable weather is unknown, not clear weather.
 - KEEP when the matchup is acceptable, motivation/rotation is credible, fantasy upside is acceptable, grade is A or B, and no material missing fact undermines the decision. Opponent percentile is not a KEEP requirement.
@@ -656,7 +712,7 @@ MATCHUP AND VERDICT:
       currentPayoutMultiple: Number.isFinite(currentPayout) ? currentPayout : null,
       teamPercentileMotivationBands: { top22Threshold: 78, bottom64Threshold: 64 },
       weather, weatherPenaltyPoints: weatherPenalty,
-      startingQbAvailable: result.startingQbAvailable, startingQbRationale: result.startingQbRationale,
+      startingQbAvailable: result.startingQbAvailable, startingQbRationale: result.startingQbRationale, startingQbContextSource: startingQbContext?.source || null, selectedTeamQuarterbacksOut: startingQbContext?.leagueInjuryReport?.selectedTeamQuarterbacksOut || [], relevantInjuryTeams: startingQbContext?.leagueInjuryReport?.relevantTeams || [], injuryReportAvailable: startingQbContext?.leagueInjuryReport?.available === true, injuryReportError: startingQbContext?.leagueInjuryReport?.error || null,
       startingQbPenaltyPoints: quarterbackPenalty, percentileAdjustmentPoints: percentileAdjustment,
       teamPercentile: result.teamPercentile,
       opponentPercentile: result.opponentPercentile,
