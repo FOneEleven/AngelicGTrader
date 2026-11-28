@@ -224,7 +224,6 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
       </div>
       <div className="game-day-chart-foot"><span>{visiblePieces.length} pieces shown</span><button className="text-btn" onClick={() => { setHiddenIds([]); setFilter('all'); }}>Show all pieces</button></div>
     </section>
-    </section>
     <section className="panel game-day-schedule">
       <div className="panel-heading"><div><h2>Next scheduled week</h2><p>Only records linked to their own season piece appear here.</p></div><CalendarDays size={18}/></div>
       {visiblePieces.filter((p) => p.activePlayer !== false).map((piece) => {
