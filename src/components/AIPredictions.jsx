@@ -116,7 +116,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
   const [paperMode, setPaperMode] = useState(true);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
-  const [batchStatus, setBatchStatus] = useState({ phase: 'idle', message: 'No ladder batch running.', batch: 0, total: 0, ladders: 0, lines: 0 });
+  const [batchStatus, setBatchStatus] = useState({ phase: 'idle', message: 'Waiting for a season piece or saved analysis.', batch: 0, total: 0, ladders: 0, lines: 0 });
   const [debugEntries, setDebugEntries] = useState([]);
   const [autoRetryCount, setAutoRetryCount] = useState(0);
   const [autoRetryAt, setAutoRetryAt] = useState(null);
@@ -325,6 +325,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
     }
     async function run() {
       setBusy(true); setError(''); setProgress('Resolving league statistics and MLB weather…');
+      setBatchStatus({ phase: 'stats-internet', message: 'Checking saved team statistics, then retrieving any missing data from ESPN.', batch: 0, total: 0, ladders: 0, lines: 0 });
       setStatsResolved(false);
       updateDebugEntries([{ time: new Date().toLocaleTimeString(), message: 'Refresh started · ' + predictions.length + ' prediction entries · ' + new Date().toISOString() }]);
       const nextStats = {}, nextAnalyses = {}, nextErrors = {};
@@ -354,9 +355,12 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           const key = teamStatsCacheKey({ ...params, season: league === 'MLB' ? gameTime : currentSeason });
           let entry = await getCachedTeamStats(root, key, league === 'MLB' ? 60 * 60 * 1000 : undefined);
           if (entry) {
+            setBatchStatus({ phase: 'stats-cache', message: 'Using saved team statistics for ' + p.team + ' vs ' + opponent + '.', batch: 0, total: 0, ladders: 0, lines: 0 });
+            setProgress('Using cached team statistics: ' + p.team + ' vs ' + opponent);
             updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'CACHE HIT · ' + league + ' · ' + p.team + ' vs ' + opponent + ' · fetched ' + (entry.data?.fetchedAt || 'timestamp unavailable') }]);
             setProgress('Cached ' + league + ' statistics: ' + p.team + ' vs ' + opponent);
           } else {
+            setBatchStatus({ phase: 'stats-internet', message: 'Retrieving current team statistics from ESPN for ' + p.team + ' vs ' + opponent + '.', batch: 0, total: 0, ladders: 0, lines: 0 });
             const startedAt = Date.now();
             setProgress((league === 'MLB' ? 'MLB statistics: ' : 'ESPN league statistics: ') + p.team + ' vs ' + opponent + ' {5}');
             updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'REQUEST · ' + league + ' · ' + p.team + ' vs ' + opponent + ' · provider=' + (league === 'MLB' ? 'MLB Stats API + Open-Meteo' : 'Azure GetTeamStatistics / ESPN') + ' · timeout=5000ms' }]);
@@ -403,10 +407,13 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           })));
           const allCached = cachedRows.every((row) => !!row.cached?.data);
           if (allCached) {
+            setBatchStatus({ phase: 'analysis-cache', message: 'Loaded the complete saved model ladder for ' + p.team + ' from metadata; no OpenAI request needed.', batch: 0, total: 0, ladders: 1, lines: marketsForLadder.length });
+            setProgress('Restoring model predictions from cache: ' + p.team);
             for (const row of cachedRows) nextAnalyses[row.market.ticker] = row.cached.data;
             updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'ANALYSIS CACHE HIT · ' + league + ' · ' + p.team + ' · complete ladder=' + marketsForLadder.length + ' lines' }]);
             continue;
           }
+          setBatchStatus({ phase: 'analysis-internet', message: 'Saved analysis is incomplete for ' + p.team + '; this ladder is queued for internet batch processing.', batch: 0, total: 0, ladders: 1, lines: marketsForLadder.length });
           ladderTasks.push({
             predictionKey: p.key, league, team: p.team,
             opponent: stats.opponent?.name || '',
@@ -423,13 +430,15 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
         }
         let completedLadders = 0;
         let completedLines = Object.keys(nextAnalyses).length;
+        if (ladderTasks.length) setBatchStatus({ phase: 'analysis-internet', message: 'Sending uncached ladders to OpenAI in batches of up to five.', batch: 0, total: Math.ceil(ladderTasks.length / 5), ladders: ladderTasks.length, lines: ladderTasks.reduce((sum, item) => sum + item.markets.length, 0) });
         for (let offset = 0; offset < ladderTasks.length; offset += 5) {
           if (cancelled) return;
           const batch = ladderTasks.slice(offset, offset + 5);
           const batchNumber = Math.floor(offset / 5) + 1;
           const batchLines = batch.reduce((sum, item) => sum + item.markets.length, 0);
           const batchTotal = Math.ceil(ladderTasks.length / 5);
-          setProgress('OpenAI ladder batch ' + batchNumber + ' / ' + batchTotal + ' · request sent');
+          setProgress('Internet batch processing · ' + batchNumber + ' / ' + batchTotal);
+          setBatchStatus({ phase: 'analysis-internet', message: 'OpenAI is processing uncached market ladders from the internet.', batch: batchNumber, total: batchTotal, ladders: batch.length, lines: batchLines });
           setBatchStatus({ phase: 'sending', message: 'Request sent to AnalyzeMarket; waiting for OpenAI results.', batch: batchNumber, total: batchTotal, ladders: batch.length, lines: batchLines });
           updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'BATCH REQUEST SENT · batch ' + batchNumber + '/' + batchTotal + ' · ladders=' + batch.length + ' · lines=' + batchLines }]);
           const responseMap = await analyzeMarketBatch(batch.map(({ cacheRows, ...ladder }) => ladder));
@@ -452,8 +461,9 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           }
         }
         if (cancelled) return;
+        setBatchStatus({ phase: 'qualifying', message: 'Market ladders are ready. Locating qualifying matches and evaluating every eligible line.', batch: 0, total: 0, ladders: ladderTasks.length, lines: Object.keys(nextAnalyses).length });
         updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'REFRESH COMPLETE · valid stats=' + Object.keys(nextStats).length + ' · stats errors=' + Object.keys(nextErrors).length + ' · AI analyses=' + Object.keys(nextAnalyses).length }]);
-        setBatchStatus((old) => ({ ...old, phase: 'complete', message: 'All ladder batches completed; all returned lines are cached.' }));
+        setBatchStatus({ phase: 'qualifying', message: 'All model predictions are loaded. Locating qualifying matches.', batch: 0, total: 0, ladders: ladderTasks.length, lines: Object.keys(nextAnalyses).length });
         setStatsByKey(nextStats); setAnalyses(nextAnalyses); setAnalysisErrors(nextErrors); setStatsResolved(true); setProgress('');
       } catch (e) {
         if (!cancelled) {
@@ -574,7 +584,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
               : leagueFor(p) === 'NBA' ? teamPPG >= 110 && opponentPA >= 110 : false;
             if (!shootout) return null;
           }
-          if (probability < gate.probability || payout <= gate.payout) return null;
+          if (probability < gate.probability || payout < gate.payout) return null;
         }
         const edge = probability - ask;
         if (edge <= 0) return null;
@@ -635,12 +645,12 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
               break;
             }
             const candidate = qualifies(p, line, analysis, pass.side, stats);
-            const payoutPass = isBaseball || (payout != null && payout > gate.payout);
+            const payoutPass = isBaseball || (payout != null && payout >= gate.payout);
             const probabilityPass = probability != null && probability >= probabilityFloor;
             const lineResult = candidate ? 'QUALIFIED'
               : ask == null ? 'ask unavailable'
               : !probabilityPass ? 'probability below floor'
-              : !payoutPass ? 'payout below floor; continuing scan'
+              : !payoutPass ? 'payout below minimum; continuing scan'
               : leagueFor(p) === 'MLB' && !baseballEnabled ? 'baseball NO strategy disabled'
               : leagueFor(p) === 'MLB' && (pass.side !== 'NO' || analysis.mlbEligibility?.eligible !== true) ? 'MLB eligibility/side check failed'
               : mode === 'value' && !pieceQuotaFilled ? 'value quota not filled'
@@ -660,11 +670,17 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
       // Final interrogation is a separate post-qualification challenge. The
       // scanner's existing gates above remain untouched. Every qualified choice
       // is interrogated and written to Records/Prediction History before ranking.
+      setBatchStatus({ phase: 'interrogation', message: 'Qualifying matches found. Final interrogation is checking matchup quality, injuries, game status, and risk.', batch: 0, total: selectionList.length, ladders: selectionList.length, lines: scannedLines });
+      setProgress('Final interrogation · verifying ' + selectionList.length + ' qualified candidate(s)…');
       const uniqueQualifiedCandidates = [...new Map(selectionList.map((candidate) => [candidate.ticker + '|' + candidate.side, candidate])).values()];
       const interrogatedCandidates = [];
       // Never reuse a prior scan's matchup verdict: kickoff, current asks, and
       // late-market selling conditions must be checked from the current refresh.
+      let interrogationIndex = 0;
       for (const candidate of uniqueQualifiedCandidates) {
+        interrogationIndex += 1;
+        setBatchStatus({ phase: 'interrogation', message: 'Final interrogation ' + interrogationIndex + ' / ' + uniqueQualifiedCandidates.length + ' · ' + candidate.team + ' ' + candidate.side + ' ' + candidate.line + '.', batch: interrogationIndex, total: uniqueQualifiedCandidates.length, ladders: uniqueQualifiedCandidates.length, lines: scannedLines });
+        setProgress('Final interrogation ' + interrogationIndex + ' / ' + uniqueQualifiedCandidates.length + ' · ' + candidate.team + ' ' + candidate.side + ' ' + candidate.line);
         const prediction = orderedPredictions.find((item) => item.key === candidate.predictionKey);
         const line = prediction?.lines?.find((item) => item.ticker === candidate.ticker);
         const stats = statsByKey[candidate.predictionKey];
@@ -717,6 +733,10 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           verdict = 'REJECT';
           if (review?.interrogation) review.interrogation.risks = [...(review.interrogation.risks || []), 'Final matchup probability no longer exceeds the current executable ask.'];
         }
+        if (verdict === 'KEEP' && candidate.payoutMultiple < gate.payout) {
+          verdict = 'REJECT';
+          if (review?.interrogation) review.interrogation.risks = [...(review.interrogation.risks || []), 'Final review payout fell below the configured minimum of ' + gate.payout.toFixed(2) + 'x.'];
+        }
         if (verdict === 'KEEP' && !['A', 'B'].includes(review?.interrogation?.matchupGrade)) {
           verdict = 'REJECT';
           if (review?.interrogation) review.interrogation.risks = [...(review.interrogation.risks || []), 'Final matchup grade was below the A/B safety standard.'];
@@ -750,8 +770,8 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
         const scoreboardText = scoreboard.verified
           ? 'scoreboard=' + (scoreboard.source || 'verified') + '/' + (scoreboard.status || 'UNKNOWN') + ' · event=' + (scoreboard.event?.eventId || scoreboard.eventId || 'identified')
           : 'scoreboard=UNVERIFIED · ' + (scoreboard.reason || reviewError || 'no event verification details');
-        const reviewDetails = [...(interrogation.risks || []), ...(interrogation.missingData || []), reviewError].filter(Boolean).join('; ');
-        updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FINAL INTERROGATION' + (review?.cacheHit ? ' · LADDER CACHE HIT (7m)' : '') + ' · ' + candidate.team + ' · ' + candidate.side + ' ' + candidate.line + ' · verdict=' + verdict + ' · side probability=' + (sideProbability * 100).toFixed(1) + '% · motivation=' + (motivationPoints > 0 ? '+' : '') + motivationPoints + 'pp (' + motivationText + ') · opponent=' + opponentPercentile + ' percentile · ' + scoreboardText + ' · ' + (interrogation.closingTimeAssessment || 'pregame checked') + (reviewDetails ? ' · review details=' + reviewDetails : '') }]);
+        const reviewDetails = [...(interrogation.risks || []), ...(interrogation.missingData || []), interrogation.startingQbRationale, reviewError].filter(Boolean).join('; ');
+        updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FINAL INTERROGATION' + (review?.cacheHit ? ' · LADDER CACHE HIT (7m)' : '') + ' · ' + candidate.team + ' · ' + candidate.side + ' ' + candidate.line + ' · verdict=' + verdict + ' · side probability=' + (sideProbability * 100).toFixed(1) + '% · payout=' + Number(candidate.payoutMultiple || 0).toFixed(2) + 'x · ask=' + (Number(candidate.ask) * 100).toFixed(1) + '¢ · motivation=' + (motivationPoints > 0 ? '+' : '') + motivationPoints + 'pp (' + motivationText + ') · opponent=' + opponentPercentile + ' percentile · ' + scoreboardText + ' · ' + (interrogation.closingTimeAssessment || 'pregame checked') + (reviewDetails ? ' · review details=' + reviewDetails : '') }]);
       }
       if (interrogatedCandidates.length) onActivity?.('CANDIDATES_INTERROGATED', interrogatedCandidates.length + ' qualified candidates saved to Records and Prediction History for ' + seasonProfile.name);
       const rankedCandidates = interrogatedCandidates.filter((item) => item.finalVerdict === 'KEEP').sort((a, b) => {
