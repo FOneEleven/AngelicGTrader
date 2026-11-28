@@ -11,7 +11,7 @@ export default function SystemLogs({ dataFolder }) {
   async function load() {
     if (!dataFolder?.handle) { setEntries([]); return; }
     setLoading(true); setError('');
-    try { setEntries(await readSystemLogs(dataFolder.handle)); }
+    try { setEntries((await readSystemLogs(dataFolder.handle)).reverse()); }
     catch (e) { setError(e.message || 'Could not read system logs.'); }
     finally { setLoading(false); }
   }
