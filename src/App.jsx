@@ -222,7 +222,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       <td>{r.side}</td>
       <td>{Number.isFinite(modelProbability) ? Math.round(modelProbability) + '%' : '—'}</td>
       <td>{r.price}¢</td><td>{payout}</td>
-      <td><span className="status-pill">{r.isQualifiedCandidate ? (r.finalVerdict || 'REVIEW') : (r.status || 'open')}</span></td>
+      <td><span className="status-pill">{r.isQualifiedCandidate ? (r.analysisBlocked ? 'BLOCKED · ANALYSIS STALE' : (r.finalVerdict || 'OPEN')) : (r.status || 'open')}</span></td>
       <td><div className="record-place-control">
         <select value={selectedId} onChange={(event) => setSelectedPieceByRecord((old) => ({ ...old, [r.id]: event.target.value }))}>
           <option value="">Select piece</option>
