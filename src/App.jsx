@@ -325,7 +325,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
               </table></div>
             </section>}
           </div>
-        ) : <div className="empty-state"><div className="empty-icon"><ClipboardList size={22}/></div><b>No records yet</b><span>Use Record in AI Predictions to add an entry here.</span></div>}
+        ) : <div className="empty-state"><div className="empty-icon"><ClipboardList size={22}/></div><b>No records yet</b><span>Run an analysis to populate this Records box with qualified matchup ladders.</span><div style={{display:'flex',gap:10,justifyContent:'center',flexWrap:'wrap',marginTop:12}}><button className="primary-btn" onClick={() => onNavigate?.('AI Predictions')}><BrainCircuit size={15}/> Run Analysis</button>{seasonProfiles.length === 0 && <button className="secondary-btn" onClick={() => onNavigate?.('Season Manager')}><ClipboardList size={15}/> Season Manager</button>}</div></div>}
         <div className="table-foot"><span>Saved locally in your season/week records</span><span>{qualifiedLadders.length} ladders · {records.length} records</span></div>
         </>}
       </section>
@@ -884,7 +884,7 @@ export default function App() {
           <GameDay dataFolder={dataFolder} refreshKey={refreshKey} onActivity={handleActivity} onStartWeek={handleStartWeek} onNavigate={setActive} />
         )}
         {active === 'Season Manager' && (
-          <Recommendations dataFolder={dataFolder} paperMode={paperMode} kalshiAccount={kalshiAccount} onActivity={handleActivity} onStartWeek={handleStartWeek} onNavigate={setActive} />
+          <Recommendations dataFolder={dataFolder} paperMode={paperMode} kalshiAccount={kalshiAccount} onModeChange={handlePaperToggle} onActivity={handleActivity} onStartWeek={handleStartWeek} onNavigate={setActive} />
         )}
         {active !== 'Dashboard'
           && active !== 'Live Market Scanner'
