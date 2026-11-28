@@ -446,6 +446,30 @@ export async function appendQualifiedCandidate(root, candidate) {
   return { ...candidate, id, isQualifiedCandidate: true };
 }
 
+// Update one qualified-review record in the canonical Dashboard feed without
+// touching season trade files or wallet accounting.
+export async function updateQualifiedCandidate(root, recordId, patch) {
+  if (!recordId) throw new Error('A qualified-review record ID is required.');
+  const metaDir = await root.getDirectoryHandle(META, { create: true });
+  const text = await readText(metaDir, 'records.txt');
+  if (!text) return null;
+  let updated = null;
+  const lines = text.split('\n').map((line) => {
+    if (!line || line.startsWith('#')) return line;
+    const fields = line.split('\t');
+    if (fields[0] !== recordId) return line;
+    let metadata = {};
+    try { metadata = fields.length > 10 ? JSON.parse(fields.slice(10).join('\t')) : {}; } catch {}
+    const next = { ...metadata, ...patch };
+    fields[9] = patch.status ?? fields[9];
+    fields.splice(10, fields.length - 10, JSON.stringify(next));
+    updated = { id: fields[0], timestamp: fields[1], matchup: fields[2], market: fields[3], side: fields[4], price: fields[5], probability: fields[6], stake: fields[7], paper: fields[8] === 'paper', status: fields[9], ...next };
+    return fields.join('\t');
+  });
+  if (updated) await writeText(metaDir, 'records.txt', lines.join('\n'));
+  return updated;
+}
+
 // Clear the Dashboard's canonical record feed when a new season-piece week starts.
 // Weekly trade files are deliberately preserved for season accounting and history.
 export async function clearDashboardRecords(root) {
