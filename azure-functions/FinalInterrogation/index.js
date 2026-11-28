@@ -342,10 +342,6 @@ async function fetchStartingQbContext(event, selectedTeam, opponentTeam) {
   const summary = summaryResult.status === 'fulfilled' ? summaryResult.value : null;
   const injuryFeed = injuryResult.status === 'fulfilled' ? injuryResult.value : null;
   const groups = Array.isArray(injuryFeed?.injuries) ? injuryFeed.injuries : [];
-  const eventTeams = [
-    { label: 'selected team', names: [selectedTeam, ...(event.homeTeam || []), ...(event.awayTeam || [])] },
-    { label: 'opponent', names: [opponentTeam] },
-  ];
   const relevantTeams = groups.filter((group) => {
     const t = group.team || {};
     const groupNames = [t.displayName, t.shortDisplayName, t.name, t.abbreviation, t.location, t.nickname].filter(Boolean);
