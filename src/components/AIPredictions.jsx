@@ -299,6 +299,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           : 'No saved ladder analysis was found in metadata for the current market snapshot.',
         batch: 0, total: 0, ladders: 0, lines: restoredCount,
       });
+      setProgress('');
       if (restoredCount) updateDebugEntries((old) => [...old, {
         time: new Date().toLocaleTimeString(),
         message: 'METADATA RESTORE · loaded ' + restoredCount + ' analyzed ladder lines and ' + Object.keys(restoredStats).length + ' team-stat records · no network analysis requests made.'
