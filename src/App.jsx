@@ -52,16 +52,12 @@ function hasCommittedSeasonPiece(profile, trades = []) {
       !['resolved', 'not-applicable'].includes(resolution);
   });
   const resolutionStatus = String(profile.selectionResolution?.status || '').toLowerCase();
-  const committedLine = (profile.selectedLines || []).some((line) => {
-    const lineStatus = String(line.playBoxStatus || '').toLowerCase();
-    if (lineStatus === 'in-play-box') return false;
-    if (lineStatus === 'committed') return true;
-    // Older profiles can have a selected ticker but no commit markers. Treat
-    // that legacy selection as committed unless it is explicitly marked selected.
-    return Boolean(line.ticker) && resolutionStatus !== 'selected' &&
-      resolutionStatus !== 'none' && resolutionStatus !== 'removed-from-play-box';
-  });
-  return unresolvedTrade || resolutionStatus === 'committed' || committedLine;
+  // Any selected game makes this piece unavailable for another Dashboard bet,
+  // including automatic selections, staged Play Box items, and committed bets.
+  // Removing a staged item clears selectedLines, making the piece eligible again.
+  const hasSelectedGame = (profile.selectedLines || []).some((line) => Boolean(line.ticker));
+  return unresolvedTrade || hasSelectedGame ||
+    ['selected', 'in-play-box', 'committed'].includes(resolutionStatus);
 }
 
 function groupQualifiedReviewLadders(records) {
@@ -124,45 +120,12 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
           });
           await archiveInactivePiece(root, profile, trades, reason);
         }
-        const currentWeek = profile.nextScheduledWeek || 'week1';
-        const existingSelection = profile.selectedLines?.[0] || null;
-        const placedTrade = trades.find((trade) => {
-          if (trade.week !== currentWeek) return false;
-          const tradeStatus = String(trade.status || '').toLowerCase();
-          if (['unfilled', 'cancelled', 'canceled'].includes(tradeStatus)) return false;
-          return Boolean(trade.sourceRecordId) ||
-            Boolean(existingSelection?.placedTradeId && trade.id === existingSelection.placedTradeId) ||
-            Boolean(existingSelection?.ticker && trade.ticker === existingSelection.ticker);
-        });
-        let savedProfile = profile;
-        // Repair legacy Dashboard placements whose trade row was not linked by
-        // seasonPieceId and whose profile never received the commit markers.
-        if (placedTrade && (
-          profile.selectedLines?.[0]?.ticker !== placedTrade.ticker ||
-          profile.selectedLines?.[0]?.sourceRecordId !== placedTrade.sourceRecordId ||
-          profile.selectedLines?.[0]?.placedTradeId !== placedTrade.id ||
-          profile.selectedLines?.[0]?.playBoxStatus !== 'committed' ||
-          String(profile.selectionResolution?.status || '').toLowerCase() !== 'committed'
-        )) {
-          const selectedTeam = String(placedTrade.market || '').replace(/\s+over\s+.*$/i, '').trim();
-          const selectedLeague = String(placedTrade.ticker || '').match(/^KX([A-Z]+)TEAMTOTAL-/i)?.[1] || '';
-          savedProfile = await updateSeasonProfile(root, profile.id, {
-            selectedLines: [{
-              ticker: placedTrade.ticker, event: placedTrade.matchup || '', team: selectedTeam,
-              league: selectedLeague, line: placedTrade.line ?? null, side: placedTrade.side || '', week: currentWeek,
-              sourceRecordId: placedTrade.sourceRecordId, placedTradeId: placedTrade.id, playBoxStatus: 'committed',
-            }],
-            selectionResolution: {
-              ...(profile.selectionResolution || {}),
-              status: 'committed', phase: 'placed-from-dashboard', resolvedAt: placedTrade.timestamp || new Date().toISOString(), week: currentWeek,
-              selectedGames: 1, message: 'Existing Dashboard bet linked to this season piece.',
-            },
-          });
-        }
-        const committed = hasCommittedSeasonPiece(savedProfile, trades);
+        // Trade ownership is determined by seasonPieceId, never by ticker:
+        // multiple pieces may legitimately fund the same grouped Play Box order.
+        const committed = hasCommittedSeasonPiece(profile, trades);
         const confirmedReturns = trades.reduce((sum, trade) => sum + (trade.walletReturnConfirmed === true ? (Number(trade.walletReturnedAmount) || 0) : 0), 0);
         const currentWorth = confirmedWalletReturns(trades);
-        return { id: profile.id, profile: savedProfile, earnings: currentWorth, committed };
+        return { id: profile.id, profile, earnings: currentWorth, committed };
       }));
       const currentProfiles = pieceEntries.map((entry) => entry.profile);
       if (!cancelled) {
