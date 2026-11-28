@@ -167,7 +167,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
   async function startDashboardWeek(profile) { onStartWeek?.(profile); }
   async function placeDashboardRecord(record) {
     const profile = seasonProfiles.find((item) => item.id === selectedPieceByRecord[record.id]);
-    if (record.isQualifiedCandidate && (record.analysisBlocked || String(record.finalVerdict || '').toUpperCase() !== 'KEEP')) { setRecordActionMessage((old) => ({ ...old, [record.id]: 'This record is blocked until a fresh single-line analysis returns KEEP.' })); return; }
+    if (record.isQualifiedCandidate && record.analysisBlocked) { setRecordActionMessage((old) => ({ ...old, [record.id]: 'This record is blocked until a fresh single-line analysis returns KEEP.' })); return; }
     if (!profile) { setRecordActionMessage((old) => ({ ...old, [record.id]: 'Select a season piece first.' })); return; }
     if (profile.paperMode !== true && !kalshiConnected) { setRecordActionMessage((old) => ({ ...old, [record.id]: 'Connect Kalshi before queuing a live order.' })); return; }
     if (profile.activePlayer === false || String(profile.status || 'active').toLowerCase() !== 'active') {
