@@ -191,6 +191,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
         event: record.event || record.matchup || '', team: String(record.team || record.market || '').replace(/\s+over\s+.*$/i, '').trim(),
         league: record.league || String(record.ticker || '').match(/^KX([A-Z]+)TEAMTOTAL-/i)?.[1] || '', line: record.line ?? null, side: record.side || '',
         market: record.market || '', matchup: record.matchup || '',
+        gameTime: record.gameTime || record.occurrenceTime || null, occurrenceTime: record.occurrenceTime || record.gameTime || null, closeTime: record.closeTime || record.expectedExpiration || null, expectedExpiration: record.expectedExpiration || null, eventTime: record.eventTime || null,
         price, probability: (Number(record.modelProbability ?? record.probability) || 0) > 1 ? (Number(record.modelProbability ?? record.probability) / 100) : (Number(record.modelProbability ?? record.probability) || 0),
         marketProbability: record.marketProbability ?? null, modelProbability: record.modelProbability ?? ((Number(record.probability) || 0) > 1 ? Number(record.probability) / 100 : record.probability) ?? null,
         edge: record.edge ?? null, finalInterrogation: record.finalInterrogation || null,
