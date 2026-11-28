@@ -891,7 +891,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           reviewCandidates: interrogatedCandidates.filter((item) => item.finalVerdict === 'REVIEW').length,
           message: 'Analysis and final interrogation completed. Automatic game selection was intentionally skipped.',
         };
-        const updatedProfile = await updateSeasonProfile(root, seasonProfile.id, { selectionList: interrogatedCandidates, selectionResolution, selectedLines: [] });
+        const updatedProfile = await updateSeasonProfile(root, seasonProfile.id, { selectionList: interrogatedCandidates, selectionResolution });
         setSeasonProfile(updatedProfile);
         setProgress('Analysis complete · no game selected or queued.');
         setBatchStatus({ phase: 'complete', message: 'All available games were analyzed and records refreshed. No selection was made.', batch: interrogationIndex, total: uniqueQualifiedCandidates.length, ladders: uniqueQualifiedCandidates.length, lines: scannedLines });
