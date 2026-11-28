@@ -576,6 +576,12 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
         if (leagueFor(p) === 'MLB') {
           if (!baseballEnabled || side !== 'NO' || analysis.mlbEligibility?.eligible !== true || probability < 0.90) return null;
         } else {
+          // NFL NO candidates need a weather-aware final review before the
+          // ordinary probability floor is enforced. Strong wind/precipitation
+          // and a confirmed unavailable selected-team QB can materially raise
+          // NO probability; do not discard those rungs on baseline probability.
+          const nflNoWeatherReview = leagueFor(p) === 'NFL' && side === 'NO';
+          const defensiveReviewCeiling = probability + (nflNoWeatherReview ? 0.30 : 0);
           if (mode === 'value' && !pieceQuotaFilled) return null;
           if (mode === 'value') {
             const knownPPG = Math.min(Number(stats.team?.pointsPerGame) || Infinity, Number(stats.team?.recent5PPG) || Number(stats.team?.pointsPerGame) || Infinity);
@@ -588,10 +594,13 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
               : leagueFor(p) === 'NBA' ? teamPPG >= 110 && opponentPA >= 110 : false;
             if (!shootout) return null;
           }
-          if (probability < gate.probability || payout < gate.payout) return null;
+          if ((!nflNoWeatherReview && probability < gate.probability) ||
+              (nflNoWeatherReview && defensiveReviewCeiling < gate.probability) ||
+              payout < gate.payout) return null;
         }
         const edge = probability - ask;
-        if (edge <= 0) return null;
+        const defensiveReviewEdge = leagueFor(p) === 'NFL' && side === 'NO' && probability + 0.30 - ask > 0;
+        if (edge <= 0 && !defensiveReviewEdge) return null;
         return {
           predictionKey: p.key, index: p.lines.findIndex((item) => item.ticker === line.ticker),
           ticker: line.ticker, event: p.event, team: p.team, league: p.league,
@@ -645,7 +654,8 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
               updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'LINE CHECK · ' + p.team + ' · ' + pass.side + ' ' + line.line + ' · probability=n/a · payout=' + payoutText + ' · ' + floorsText + ' · result=analysis unavailable; continuing.' }]);
               continue;
             }
-            if (probability != null && probability < probabilityFloor) {
+            const nflNoWeatherReview = leagueFor(p) === 'NFL' && pass.side === 'NO';
+            if (probability != null && probability < probabilityFloor && !nflNoWeatherReview) {
               updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'LINE CHECK · ' + p.team + ' · ' + pass.side + ' ' + line.line + ' · probability=' + probabilityText + ' · payout=' + payoutText + ' · ' + floorsText + ' · result=STOP: probability below floor.' }]);
               updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'PASS STOP · ' + p.team + ' · ' + pass.side + ' · line ' + line.line + ' probability=' + probabilityText + ' fell below floor=' + (probabilityFloor * 100).toFixed(1) + '%. Stopping this direction and moving to the next side or ladder.' }]);
               break;
@@ -653,7 +663,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
             const candidate = qualifies(p, line, analysis, pass.side, stats);
             const payoutPass = isBaseball || (payout != null && payout >= gate.payout);
             const probabilityPass = probability != null && probability >= probabilityFloor;
-            const lineResult = candidate ? 'QUALIFIED'
+            const lineResult = candidate ? (nflNoWeatherReview && probability < probabilityFloor ? 'QUALIFIED FOR WEATHER-AWARE NO REVIEW (baseline below floor; final weather/QB adjustment pending)' : 'QUALIFIED')
               : ask == null ? 'ask unavailable'
               : !probabilityPass ? 'probability below floor'
               : !payoutPass ? 'payout below minimum; continuing scan'
@@ -667,7 +677,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
             updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'LINE CHECK · ' + p.team + ' · ' + pass.side + ' ' + line.line + ' · probability=' + probabilityText + ' · payout=' + payoutText + ' · ' + floorsText + ' · result=' + lineResult + (ask == null ? ' · ask unavailable' : ' · ask=' + (ask * 100).toFixed(1) + '¢') }]);
             if (candidate) {
               selectionList.push(candidate);
-              updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'QUALIFIED · ' + p.team + ' · ' + pass.side + ' ' + line.line + ' · probability=' + Math.round(candidate.probability * 100) + '% · ask=' + Math.round(candidate.ask * 100) + '¢ · payout=' + candidate.payoutMultiple.toFixed(2) + 'x · edge=' + Math.round(candidate.edge * 100) + '¢' }]);
+              updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'QUALIFIED' + (nflNoWeatherReview && probability < probabilityFloor ? ' · DEFENSIVE WEATHER REVIEW' : '') + ' · ' + p.team + ' · ' + pass.side + ' ' + line.line + ' · baseline probability=' + Math.round(candidate.probability * 100) + '% · ask=' + Math.round(candidate.ask * 100) + '¢ · payout=' + candidate.payoutMultiple.toFixed(2) + 'x · baseline edge=' + Math.round(candidate.edge * 100) + '¢ · defensive adjustment headroom=up to 30pp; final interrogation decides.' }]);
             }
           }
         }
