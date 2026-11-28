@@ -44,6 +44,26 @@ function StatCard({ title, value, note, icon: Icon, tone = 'gold', trend }) {
 }
 
 
+function hasCommittedSeasonPiece(profile, trades = []) {
+  const unresolvedTrade = trades.some((trade) => {
+    const status = String(trade.status || '').toLowerCase();
+    const resolution = String(trade.resolutionStatus || '').toLowerCase();
+    return !['unfilled', 'cancelled', 'canceled'].includes(status) &&
+      !['resolved', 'not-applicable'].includes(resolution);
+  });
+  const resolutionStatus = String(profile.selectionResolution?.status || '').toLowerCase();
+  const committedLine = (profile.selectedLines || []).some((line) => {
+    const lineStatus = String(line.playBoxStatus || '').toLowerCase();
+    if (lineStatus === 'in-play-box') return false;
+    if (lineStatus === 'committed') return true;
+    // Older profiles can have a selected ticker but no commit markers. Treat
+    // that legacy selection as committed unless it is explicitly marked selected.
+    return Boolean(line.ticker) && resolutionStatus !== 'selected' &&
+      resolutionStatus !== 'none' && resolutionStatus !== 'removed-from-play-box';
+  });
+  return unresolvedTrade || resolutionStatus === 'committed' || committedLine;
+}
+
 function groupQualifiedReviewLadders(records) {
   const groups = new Map();
   for (const record of records) {
@@ -69,6 +89,7 @@ function groupQualifiedReviewLadders(records) {
 
 function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, paperMode, onNavigate, onActivity, onStartWeek, onAnalyzePiece, onRunSingleLineAnalysis, playBox = [], onAddToPlayBox, onRemoveFromPlayBox, onCommitPlayBox, committingPlayBox, kalshiConnected = false }) {
   const [records, setRecords] = useState([]);
+  const [recordsExpanded, setRecordsExpanded] = useState(true);
   const [seasonProfiles, setSeasonProfiles] = useState([]);
   const [pieceEarnings, setPieceEarnings] = useState({});
   const [pieceCommitments, setPieceCommitments] = useState({});
@@ -124,15 +145,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
             },
           });
         }
-        const unsettledStatuses = /^(open|pending|placed|submitted|awaiting[-_ ]?settlement|unsettled)$/i;
-        const hasUnsettledTrade = trades.some((trade) => {
-          const resolution = String(trade.resolutionStatus || '').toLowerCase();
-          const status = String(trade.status || '').toLowerCase();
-          return resolution !== 'resolved' && unsettledStatuses.test(status);
-        });
-        const hasCommittedSelection = String(profile.selectionResolution?.status || '').toLowerCase() === 'committed' ||
-          (profile.selectedLines || []).some((line) => String(line.playBoxStatus || '').toLowerCase() === 'committed');
-        const committed = hasUnsettledTrade || hasCommittedSelection;
+        const committed = hasCommittedSeasonPiece(savedProfile, trades);
         const confirmedReturns = trades.reduce((sum, trade) => sum + (trade.walletReturnConfirmed === true ? (Number(trade.walletReturnedAmount) || 0) : 0), 0);
         const currentWorth = confirmedWalletReturns(trades);
         return { id: profile.id, profile: savedProfile, earnings: currentWorth, committed };
@@ -282,7 +295,14 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
         {playBox.length ? (
           <div className="table-wrap"><table><thead><tr><th>PIECE</th><th>MATCHUP</th><th>CONTRACT</th><th>ALLOCATION / COMBINED TOTAL</th><th>STATUS</th><th></th></tr></thead><tbody>{playBox.map((item) => <tr key={item.id}><td>{item.pieceName}</td><td>{item.matchup || item.event}</td><td>{item.side} {item.line} · {item.ticker}</td><td>$ {Number(item.allocation || 0).toFixed(2)} · Combined line total: $ {playBox.filter((entry) => entry.ticker === item.ticker && entry.side === item.side && entry.line === item.line && entry.paper === item.paper).reduce((sum, entry) => sum + Number(entry.allocation || 0), 0).toFixed(2)}</td><td><span className="status-pill">In Play Box · {item.paper ? 'Paper' : 'Live'}</span></td><td><button className="danger-text-btn" onClick={async () => { try { await onRemoveFromPlayBox?.(item); } catch (error) { window.alert(error.message || 'Could not remove Play Box item.'); } }}>Remove</button></td></tr>)}</tbody></table></div>
         ) : <div className="empty-state"><b>Play Box is empty</b><span>Add selections from Dashboard records or the AI piece selection.</span></div>}
-        <div className="panel-heading dashboard-records-heading"><div><h2>Records · {records.length}</h2><p>Qualified-review candidates grouped into matchup ladders. Rebuilt after each piece starts its week.</p></div></div>
+        <div className="panel-heading dashboard-records-heading">
+          <div><h2>Records · {records.length}</h2><p>Qualified-review candidates grouped into matchup ladders. Rebuilt after each piece starts its week.</p></div>
+          <div className="record-panel-actions">
+            {playBox.length > 0 && <button className="secondary-btn" onClick={() => setRecordsExpanded(false)}>Go to Playbox</button>}
+            <button className="secondary-btn" aria-expanded={recordsExpanded} onClick={() => setRecordsExpanded((value) => !value)}>{recordsExpanded ? 'Collapse Records' : 'Expand Records'}</button>
+          </div>
+        </div>
+        {recordsExpanded && <>
         {records.length ? (
           <div className="records-ladder-list" style={{display:'grid',gap:14}}>
             {qualifiedLadders.map((ladder) => {
@@ -312,6 +332,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
           </div>
         ) : <div className="empty-state"><div className="empty-icon"><ClipboardList size={22}/></div><b>No records yet</b><span>Use Record in AI Predictions to add an entry here.</span></div>}
         <div className="table-foot"><span>Saved locally in your season/week records</span><span>{qualifiedLadders.length} ladders · {records.length} records</span></div>
+        </>}
       </section>
     </div>
     <section className="season-pieces-section">
@@ -571,11 +592,7 @@ export default function App() {
     if (conflictingLine) throw new Error('This ladder already has a different line or side in the Play Box. Kalshi orders are grouped only for the same contract.');
     const trades = await readSeasonTrades(dataFolder.handle, profile);
     const week = profile.nextScheduledWeek || 'week1';
-    const selectedStatus = String(profile.selectedLines?.[0]?.playBoxStatus || '').toLowerCase();
-    const resolutionStatus = String(profile.selectionResolution?.status || '').toLowerCase();
-    if (selectedStatus === 'committed' || resolutionStatus === 'committed' ||
-        trades.some((trade) => trade.week === week && !/^(unfilled|cancelled|canceled)$/i.test(String(trade.status || '')) &&
-          !/^(resolved|not-applicable)$/i.test(String(trade.resolutionStatus || '')))) {
+    if (hasCommittedSeasonPiece(profile, trades)) {
       throw new Error('This piece already has a committed bet and cannot be added to the Play Box.');
     }
     const item = {
