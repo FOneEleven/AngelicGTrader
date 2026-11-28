@@ -795,7 +795,8 @@ export default function App() {
             !/^(resolved|not-applicable)$/i.test(String(trade.resolutionStatus || '')));
           const lineStatus = String(profile.selectedLines?.[0]?.playBoxStatus || '').toLowerCase();
           const resolutionStatus = String(profile.selectionResolution?.status || '').toLowerCase();
-          if (committed || lineStatus === 'committed' || resolutionStatus === 'committed' || lineStatus === 'in-play-box') continue;
+          const hasSelectedGame = (profile.selectedLines || []).some((line) => Boolean(line.ticker));
+          if (committed || hasSelectedGame || ['selected', 'committed', 'in-play-box'].includes(lineStatus) || ['selected', 'committed', 'in-play-box'].includes(resolutionStatus)) continue;
           candidates.push(profile);
         }
         if (candidates.length) {
