@@ -139,6 +139,8 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
   const lastStatsRefreshRef = useRef(null);
   const debugEntriesRef = useRef([]);
   const persistedDebugKeysRef = useRef(new Set());
+  const persistedDebugRootRef = useRef(null);
+  const debugWritePromiseRef = useRef(Promise.resolve());
   const root = dataFolder?.handle;
 
   function updateDebugEntries(updater) {
@@ -149,6 +151,11 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
 
   async function persistDebugEntries(entries = debugEntriesRef.current) {
     if (!root || !entries?.length) return;
+    if (persistedDebugRootRef.current !== root) {
+      persistedDebugRootRef.current = root;
+      persistedDebugKeysRef.current.clear();
+      debugWritePromiseRef.current = Promise.resolve();
+    }
     const fresh = entries.filter((entry) => {
       const key = String(entry.time || '') + '|' + String(entry.message || '');
       if (persistedDebugKeysRef.current.has(key)) return false;
@@ -156,11 +163,15 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
       return true;
     });
     if (fresh.length) {
-      try { await appendSystemLogs(root, fresh); }
+      const pendingWrite = appendSystemLogs(root, fresh);
+      debugWritePromiseRef.current = pendingWrite;
+      try { await pendingWrite; }
       catch (error) {
         fresh.forEach((entry) => persistedDebugKeysRef.current.delete(String(entry.time || '') + '|' + String(entry.message || '')));
         throw error;
       }
+    } else {
+      await debugWritePromiseRef.current;
     }
   }
 
