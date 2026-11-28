@@ -675,9 +675,14 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
       // Final interrogation is a separate post-qualification challenge. The
       // scanner's existing gates above remain untouched. Every qualified choice
       // is interrogated and written to Records/Prediction History before ranking.
-      setBatchStatus({ phase: 'interrogation', message: 'Qualifying matches found. Final interrogation is checking matchup quality, injuries, game status, and risk.', batch: 0, total: selectionList.length, ladders: selectionList.length, lines: scannedLines });
-      setProgress('Final interrogation · verifying ' + selectionList.length + ' qualified candidate(s)…');
       const uniqueQualifiedCandidates = [...new Map(selectionList.map((candidate) => [candidate.ticker + '|' + candidate.side, candidate])).values()];
+      if (uniqueQualifiedCandidates.length) {
+        setBatchStatus({ phase: 'interrogation', message: 'Qualifying matches found. Final interrogation is checking matchup quality, injuries, game status, and risk.', batch: 0, total: uniqueQualifiedCandidates.length, ladders: uniqueQualifiedCandidates.length, lines: scannedLines });
+        setProgress('Final interrogation · verifying ' + uniqueQualifiedCandidates.length + ' qualified candidate(s)…');
+      } else {
+        setBatchStatus({ phase: 'complete', message: 'No matches passed the strategy probability, payout, and edge filters.', batch: 0, total: 0, ladders: 0, lines: scannedLines });
+        setProgress('Qualification scan complete · no matches met all configured requirements.');
+      }
       const interrogatedCandidates = [];
       // Never reuse a prior scan's matchup verdict: kickoff, current asks, and
       // late-market selling conditions must be checked from the current refresh.
