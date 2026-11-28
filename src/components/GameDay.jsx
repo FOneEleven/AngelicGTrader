@@ -66,6 +66,40 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
       const firstWeekProfiles = new Set();
       for (const profile of [...nextProfiles]) {
         const profileTrades = map[profile.id] || [];
+        const selectedLine = profile.selectedLines?.[0];
+        const currentWeek = profile.nextScheduledWeek || 'week1';
+        const committedTrade = selectedLine?.ticker
+          ? profileTrades.find((trade) =>
+              trade.week === currentWeek &&
+              trade.ticker === selectedLine.ticker &&
+              !['unfilled', 'cancelled', 'canceled'].includes(String(trade.status || '').toLowerCase())
+            )
+          : null;
+        if (committedTrade && (
+          selectedLine.playBoxStatus !== 'committed' ||
+          selectedLine.placedTradeId !== committedTrade.id ||
+          String(profile.selectionResolution?.status || '').toLowerCase() !== 'committed'
+        )) {
+          const repaired = await updateSeasonProfile(root, profile.id, {
+            selectedLines: [{
+              ...selectedLine,
+              sourceRecordId: committedTrade.sourceRecordId || selectedLine.sourceRecordId || null,
+              placedTradeId: committedTrade.id,
+              playBoxStatus: 'committed',
+            }],
+            selectionResolution: {
+              ...(profile.selectionResolution || {}),
+              status: 'committed',
+              phase: 'legacy-trade-reconciled',
+              resolvedAt: committedTrade.timestamp || new Date().toISOString(),
+              week: currentWeek,
+              selectedGames: 1,
+              message: 'Existing open trade linked to this season piece; awaiting settlement.',
+            },
+          });
+          nextProfiles = nextProfiles.map((item) => item.id === repaired.id ? repaired : item);
+          profile = repaired;
+        }
         const hasResolvedWin = profileTrades.some((trade) => trade.outcome === 'won' || (trade.resolutionStatus === 'resolved' && trade.walletReturnConfirmed === true));
         if (profile.activePlayer !== false && profileTrades.some(isLoss)) {
           const updated = await updateSeasonProfile(root, profile.id, {
