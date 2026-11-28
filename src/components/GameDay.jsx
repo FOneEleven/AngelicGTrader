@@ -207,10 +207,8 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
   return <div className="page-shell game-day">
     <div className="page-heading"><div><div className="eyebrow">WORKSPACE</div><h1>Game Day</h1><p>Compare earnings, active pieces, and their next scheduled week.</p></div><button className="secondary-btn" onClick={load}><RefreshCw size={14}/> Refresh</button></div>
     {error && <div className="notice error-notice"><b>{error}</b></div>}
-    <section className="panel game-day-earnings">
-      <div className="panel-heading"><div><h2>Earnings</h2><p>Current worth for each season piece, including settled payouts</p></div><div className="game-day-filters">{FILTERS.map((item) => <button key={item.id} className={`seg-btn ${filter === item.id ? 'active' : ''}`} onClick={() => setFilter(item.id)}>{item.label}</button>)}</div></div>
-      <EarningsGraph pieces={visiblePieces}/>
-      <div className="game-day-chart-foot"><span>{visiblePieces.length} pieces shown</span><button className="text-btn" onClick={() => { setHiddenIds([]); setFilter('all'); }}>Show all pieces</button></div>
+    <section className="panel game-day-pieces">
+      <div className="panel-heading"><div><h2>Season pieces</h2><p>Active and retired pieces with their current earnings and controls</p></div><div className="game-day-filters">{FILTERS.map((item) => <button key={item.id} className={`seg-btn ${filter === item.id ? 'active' : ''}`} onClick={() => setFilter(item.id)}>{item.label}</button>)}</div></div>
       <div className="game-day-piece-carousel" aria-label="Season pieces carousel">
         {visiblePieces.map((piece) => <SeasonPieceEntry
           key={piece.id}
@@ -224,6 +222,8 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
           onHide={(item) => setHiddenIds((old) => [...new Set([...old, item.id])])}
         />)}
       </div>
+      <div className="game-day-chart-foot"><span>{visiblePieces.length} pieces shown</span><button className="text-btn" onClick={() => { setHiddenIds([]); setFilter('all'); }}>Show all pieces</button></div>
+    </section>
     </section>
     <section className="panel game-day-schedule">
       <div className="panel-heading"><div><h2>Next scheduled week</h2><p>Only records linked to their own season piece appear here.</p></div><CalendarDays size={18}/></div>
@@ -232,6 +232,10 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
         return <div className="game-day-schedule-piece" key={piece.id}><div><b>{piece.name}</b><small>{piece.nextScheduledWeek || 'week1'}</small></div>{matches.length ? matches.map((trade) => <div className="game-day-match" key={trade.id}><b>{trade.matchup}</b><span>{[trade.market, trade.side, trade.status, formatLocalEventTime(trade.gameTime || trade.occurrenceTime || trade.eventTime)].filter(Boolean).join(' · ')}</span></div>) : piece.selectedLines?.[0] ? <div className="game-day-match"><b>{piece.selectedLines[0].team || piece.selectedLines[0].event || piece.selectedLines[0].ticker}</b><span>{[piece.selectedLines[0].league, piece.selectedLines[0].line, piece.selectedLines[0].side, formatLocalEventTime(piece.selectedLines[0].gameTime || piece.selectedLines[0].occurrenceTime || piece.selectedLines[0].eventTime), piece.selectedLines[0].playBoxStatus === 'in-play-box' ? 'IN PLAY BOX' : piece.selectedLines[0].playBoxStatus === 'committed' || String(piece.selectionResolution?.status || '').toLowerCase() === 'committed' ? (piece.paperMode === true ? 'PAPER POSITION · AWAITING SETTLEMENT' : 'LIVE ORDER · AWAITING RESOLUTION') : 'SELECTED · NOT COMMITTED'].filter(Boolean).join(' · ')}</span></div> : <span className="game-day-no-matches">No records assigned to this piece for this week yet.</span>}</div>;
       })}
       {!visiblePieces.some((p) => p.activePlayer !== false) && <div className="empty-state"><Users size={22}/><b>No active pieces in this view</b></div>}
+    </section>
+    <section className="panel game-day-earnings">
+      <div className="panel-heading"><div><h2>Earnings</h2><p>Current worth for each season piece, including settled payouts</p></div></div>
+      <EarningsGraph pieces={visiblePieces}/>
     </section>
     <div className="game-day-note">Current worth reflects earned returns only. The one-minute monitor checks committed matches while the app is open. Retired pieces remain in the Game Day carousel with their match history.</div>
   </div>;
