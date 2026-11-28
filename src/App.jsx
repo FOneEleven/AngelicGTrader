@@ -11,6 +11,7 @@ import PaperModeToggle from './components/PaperModeToggle';
 import Recommendations from './components/Recommendations';
 import LiveMarketScanner from './components/LiveMarketScanner';
 import AIPredictions from './components/AIPredictions';
+import SystemLogs from './components/SystemLogs';
 import GameDay from './components/GameDay';
 import PredictionHistory from './components/PredictionHistory';
 import SeasonPieceEntry from './components/SeasonPieceEntry';
@@ -25,6 +26,7 @@ const nav = [
   { label: 'Season Manager', icon: ClipboardList, group: 'WORKSPACE' },
   { label: 'Game Day', icon: Trophy, group: 'WORKSPACE' },
   { label: 'Prediction History', icon: History, group: 'WORKSPACE' },
+  { label: 'System Logs', icon: Activity, group: 'WORKSPACE' },
 ];
 
 const opportunities = [
@@ -770,6 +772,7 @@ export default function App() {
         {active === 'Prediction History' && (
           <PredictionHistory dataFolder={dataFolder} refreshKey={refreshKey} />
         )}
+        {active === 'System Logs' && <SystemLogs dataFolder={dataFolder} />}
         {active === 'Game Day' && (
           <GameDay dataFolder={dataFolder} refreshKey={refreshKey} onActivity={handleActivity} onStartWeek={handleStartWeek} onNavigate={setActive} />
         )}
@@ -782,6 +785,7 @@ export default function App() {
           && active !== 'Season Manager'
           && active !== 'Game Day'
           && active !== 'Prediction History'
+          && active !== 'System Logs'
           && <Placeholder page={active} />}
       </div>
       <footer>
