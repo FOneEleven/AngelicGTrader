@@ -8,6 +8,7 @@ import { fetchMLBTeamStatistics } from '../lib/mlbStats';
 import { analyzeMarket, analyzeMarketBatch } from '../lib/analyzeMarket';
 import { teamStatsCacheKey, getCachedTeamStats, setCachedTeamStats } from '../lib/teamStatsCache';
 import { getCachedAnalysis, setCachedAnalysis } from '../lib/analysisCache';
+import { appendSystemLogs } from '../lib/systemLogs';
 import { finalInterrogateCandidate } from '../lib/finalInterrogation';
 
 const TEAM_TOTAL = /^KX([A-Z0-9]+?)TEAMTOTAL-/;
@@ -136,7 +137,35 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
   const [otherPieceTickers, setOtherPieceTickers] = useState([]);
   const handledScanRef = useRef(null);
   const lastStatsRefreshRef = useRef(null);
+  const debugEntriesRef = useRef([]);
+  const persistedDebugKeysRef = useRef(new Set());
   const root = dataFolder?.handle;
+
+  function updateDebugEntries(updater) {
+    const next = typeof updater === 'function' ? updater(debugEntriesRef.current) : updater;
+    debugEntriesRef.current = next;
+    setDebugEntries(next);
+  }
+
+  async function persistDebugEntries(entries = debugEntriesRef.current) {
+    if (!root || !entries?.length) return;
+    const fresh = entries.filter((entry) => {
+      const key = String(entry.time || '') + '|' + String(entry.message || '');
+      if (persistedDebugKeysRef.current.has(key)) return false;
+      persistedDebugKeysRef.current.add(key);
+      return true;
+    });
+    if (fresh.length) await appendSystemLogs(root, fresh);
+  }
+
+  function finishScan(result) {
+    persistDebugEntries().catch((error) => console.warn('Could not persist AI scan logs:', error))
+      .finally(() => finishScan(result));
+  }
+
+  useEffect(() => {
+    if (root && debugEntries.length) persistDebugEntries().catch((error) => console.warn('Could not persist AI logs:', error));
+  }, [root, debugEntries]);
 
   useEffect(() => {
     if (!/\{\d+\}$/.test(progress)) return undefined;
@@ -189,6 +218,64 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
     ),
   }), [markets, selectedEntries, seasonProfile?.strategy]);
   const predictionDatasetSignature = JSON.stringify(predictions.map((p) => ({ key: p.key, event: p.event, opponent: eventOpponent(markets, p.event, p.team), gameTime: p.occurrenceTime || p.gameTime || null, lines: p.lines.map((line) => [line.ticker, line.line, line.yesAsk, line.noAsk]), recommended: p.recommended?.ticker || null })));
+  
+  // Restore the completed ladder from the user's meta caches when returning to
+  // this page. This path is read-only: it never requests ESPN or AnalyzeMarket.
+  useEffect(() => {
+    if (!root || !marketsLoaded || scanRequest?.requestId || !predictions.length) return undefined;
+    let cancelled = false;
+    (async () => {
+      const restoredStats = {};
+      const restoredAnalyses = {};
+      const currentSeason = new Date().getFullYear();
+      for (const p of predictions) {
+        const league = leagueFor(p);
+        const opponent = eventOpponent(markets, p.event, p.team);
+        if (!league || !opponent) continue;
+        const gameTime = p.occurrenceTime || p.gameTime;
+        const params = { league, team: p.team, opponent, season: currentSeason, seasonType: '2' };
+        const statsKey = teamStatsCacheKey({ ...params, season: league === 'MLB' ? gameTime : currentSeason });
+        const statsEntry = await getCachedTeamStats(root, statsKey, Number.POSITIVE_INFINITY);
+        const stats = statsEntry?.data;
+        if (!stats?.team || stats.team.pointsPerGame == null || stats.opponent?.pointsAllowedPerGame == null) continue;
+        restoredStats[p.key] = stats;
+        for (const line of p.lines || []) {
+          const market = {
+            ticker: line.ticker,
+            title: p.team + ' over ' + line.line + (league === 'MLB' ? ' runs' : ' points'),
+            league, team: p.team, opponent: stats.opponent?.name || '',
+            line: line.line, yesAsk: line.yesAsk, noAsk: line.noAsk,
+            closeTime: p.closeTime || null,
+            gameTime: p.occurrenceTime || p.gameTime || null,
+          };
+          const cached = await getCachedAnalysis(root, analysisKey(market, stats), Number.POSITIVE_INFINITY);
+          if (cached?.data?.prediction) restoredAnalyses[line.ticker] = cached.data;
+        }
+      }
+      if (cancelled) return;
+      setStatsByKey(restoredStats);
+      setAnalyses(restoredAnalyses);
+      setAnalysisErrors({});
+      setStatsResolved(true);
+      setBusy(false);
+      const restoredCount = Object.keys(restoredAnalyses).length;
+      setBatchStatus({
+        phase: restoredCount ? 'complete' : 'idle',
+        message: restoredCount
+          ? 'Restored ' + restoredCount + ' analyzed ladder lines from metadata. No new analysis was started.'
+          : 'No saved ladder analysis was found in metadata for the current market snapshot.',
+        batch: 0, total: 0, ladders: 0, lines: restoredCount,
+      });
+      if (restoredCount) updateDebugEntries((old) => [...old, {
+        time: new Date().toLocaleTimeString(),
+        message: 'METADATA RESTORE · loaded ' + restoredCount + ' analyzed ladder lines and ' + Object.keys(restoredStats).length + ' team-stat records · no network analysis requests made.'
+      }]);
+    })().catch((error) => {
+      if (!cancelled) updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'METADATA RESTORE FAILED · ' + (error.message || String(error)) }]);
+    });
+    return () => { cancelled = true; };
+  }, [root, marketsLoaded, predictionDatasetSignature, scanRequest?.requestId]);
+
 
   useEffect(() => {
     if (!root || !seasonProfile || !marketsLoaded || !scanRequest?.requestId || scanRequest.profileId !== seasonProfile.id) return;
@@ -201,7 +288,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
     if (!markets.length || !predictions.length) {
       setStatsByKey({}); setAnalyses({}); setAnalysisErrors({}); setStatsResolved(true);
       setProgress('No upcoming games found in the current market dataset.');
-      setDebugEntries([{ time: new Date().toLocaleTimeString(), message: 'DATASET EMPTY · market entries=' + markets.length + ' · eligible prediction entries=' + predictions.length + ' · no statistics requests started.' }]);
+      updateDebugEntries([{ time: new Date().toLocaleTimeString(), message: 'DATASET EMPTY · market entries=' + markets.length + ' · eligible prediction entries=' + predictions.length + ' · no statistics requests started.' }]);
       setBusy(false);
       refreshRecord.completed = true;
       return () => { cancelled = true; };
@@ -209,12 +296,12 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
     async function run() {
       setBusy(true); setError(''); setProgress('Resolving league statistics and MLB weather…');
       setStatsResolved(false);
-      setDebugEntries([{ time: new Date().toLocaleTimeString(), message: 'Refresh started · ' + predictions.length + ' prediction entries · ' + new Date().toISOString() }]);
+      updateDebugEntries([{ time: new Date().toLocaleTimeString(), message: 'Refresh started · ' + predictions.length + ' prediction entries · ' + new Date().toISOString() }]);
       const nextStats = {}, nextAnalyses = {}, nextErrors = {};
       const statsForPrediction = new Map();
       const reportProgress = (label) => {
         setProgress(label);
-        setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'STEP · ' + label }].slice(-40));
+        updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'STEP · ' + label }]);
       };
       try {
         const currentSeason = new Date().getFullYear();
@@ -229,7 +316,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           const opponent = eventOpponent(markets, p.event, p.team);
           if (!league || !opponent) {
             nextErrors[p.key] = !league ? 'Unsupported league for ESPN statistics.' : 'Could not identify the opponent in this event.';
-            setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'SKIP · ' + p.team + ' · ' + nextErrors[p.key] }].slice(-40));
+            updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'SKIP · ' + p.team + ' · ' + nextErrors[p.key] }]);
             continue;
           }
           const gameTime = p.occurrenceTime || p.gameTime;
@@ -237,30 +324,30 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           const key = teamStatsCacheKey({ ...params, season: league === 'MLB' ? gameTime : currentSeason });
           let entry = await getCachedTeamStats(root, key, league === 'MLB' ? 60 * 60 * 1000 : undefined);
           if (entry) {
-            setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'CACHE HIT · ' + league + ' · ' + p.team + ' vs ' + opponent + ' · fetched ' + (entry.data?.fetchedAt || 'timestamp unavailable') }].slice(-40));
+            updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'CACHE HIT · ' + league + ' · ' + p.team + ' vs ' + opponent + ' · fetched ' + (entry.data?.fetchedAt || 'timestamp unavailable') }]);
             setProgress('Cached ' + league + ' statistics: ' + p.team + ' vs ' + opponent);
           } else {
             const startedAt = Date.now();
             setProgress((league === 'MLB' ? 'MLB statistics: ' : 'ESPN league statistics: ') + p.team + ' vs ' + opponent + ' {5}');
-            setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'REQUEST · ' + league + ' · ' + p.team + ' vs ' + opponent + ' · provider=' + (league === 'MLB' ? 'MLB Stats API + Open-Meteo' : 'Azure GetTeamStatistics / ESPN') + ' · timeout=5000ms' }].slice(-40));
+            updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'REQUEST · ' + league + ' · ' + p.team + ' vs ' + opponent + ' · provider=' + (league === 'MLB' ? 'MLB Stats API + Open-Meteo' : 'Azure GetTeamStatistics / ESPN') + ' · timeout=5000ms' }]);
             try {
               const raw = league === 'MLB'
                 ? await fetchMLBTeamStatistics({ team: p.team, opponent, gameTime, onProgress: reportProgress })
                 : normalizeStats(await fetchTeamStatistics({ ...params, onProgress: reportProgress }), p.team, opponent);
               entry = await setCachedTeamStats(root, key, raw);
-              setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'SUCCESS · ' + league + ' · ' + p.team + ' vs ' + opponent + ' · ' + (Date.now() - startedAt) + 'ms · provider=' + (raw.provider || 'ESPN') }].slice(-40));
+              updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'SUCCESS · ' + league + ' · ' + p.team + ' vs ' + opponent + ' · ' + (Date.now() - startedAt) + 'ms · provider=' + (raw.provider || 'ESPN') }]);
             } catch (requestError) {
-              setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FAILED · ' + league + ' · ' + p.team + ' vs ' + opponent + ' · ' + (requestError.message || String(requestError)) }].slice(-40));
+              updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FAILED · ' + league + ' · ' + p.team + ' vs ' + opponent + ' · ' + (requestError.message || String(requestError)) }]);
               throw requestError;
             }
           }
           const stats = entry.data;
           if (!stats?.team || stats.team.pointsPerGame == null || stats.opponent?.pointsAllowedPerGame == null || (league === 'MLB' && (!stats.weather || stats.weather.rainoutRisk === true))) {
             nextErrors[p.key] = league === 'MLB' && stats?.weather?.rainoutRisk ? 'Likely rainout: MLB market excluded.' : league === 'MLB' ? 'MLB statistics or batting-weather forecast is incomplete.' : 'ESPN response is missing team PPG or opponent PA.';
-            setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'DATA CHECK FAILED · ' + p.team + ' · ' + nextErrors[p.key] + ' · provider=' + (stats?.provider || 'unknown') + ' · teamPPG=' + stats?.team?.pointsPerGame + ' · opponentPA=' + stats?.opponent?.pointsAllowedPerGame + ' · weather=' + (stats?.weather ? JSON.stringify(stats.weather) : 'missing') }].slice(-40));
+            updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'DATA CHECK FAILED · ' + p.team + ' · ' + nextErrors[p.key] + ' · provider=' + (stats?.provider || 'unknown') + ' · teamPPG=' + stats?.team?.pointsPerGame + ' · opponentPA=' + stats?.opponent?.pointsAllowedPerGame + ' · weather=' + (stats?.weather ? JSON.stringify(stats.weather) : 'missing') }]);
             continue;
           }
-          setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'DATA VALID · ' + p.team + ' · teamPPG=' + stats.team.pointsPerGame + ' · opponentPA=' + stats.opponent.pointsAllowedPerGame + (league === 'MLB' ? ' · weather=' + JSON.stringify(stats.weather) : '') }].slice(-40));
+          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'DATA VALID · ' + p.team + ' · teamPPG=' + stats.team.pointsPerGame + ' · opponentPA=' + stats.opponent.pointsAllowedPerGame + (league === 'MLB' ? ' · weather=' + JSON.stringify(stats.weather) : '') }]);
           nextStats[p.key] = stats;
           statsForPrediction.set(p.key, stats);
         }
@@ -287,7 +374,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           const allCached = cachedRows.every((row) => !!row.cached?.data);
           if (allCached) {
             for (const row of cachedRows) nextAnalyses[row.market.ticker] = row.cached.data;
-            setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'ANALYSIS CACHE HIT · ' + league + ' · ' + p.team + ' · complete ladder=' + marketsForLadder.length + ' lines' }].slice(-40));
+            updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'ANALYSIS CACHE HIT · ' + league + ' · ' + p.team + ' · complete ladder=' + marketsForLadder.length + ' lines' }]);
             continue;
           }
           ladderTasks.push({
@@ -314,10 +401,10 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           const batchTotal = Math.ceil(ladderTasks.length / 5);
           setProgress('OpenAI ladder batch ' + batchNumber + ' / ' + batchTotal + ' · request sent');
           setBatchStatus({ phase: 'sending', message: 'Request sent to AnalyzeMarket; waiting for OpenAI results.', batch: batchNumber, total: batchTotal, ladders: batch.length, lines: batchLines });
-          setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'BATCH REQUEST SENT · batch ' + batchNumber + '/' + batchTotal + ' · ladders=' + batch.length + ' · lines=' + batchLines }].slice(-40));
+          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'BATCH REQUEST SENT · batch ' + batchNumber + '/' + batchTotal + ' · ladders=' + batch.length + ' · lines=' + batchLines }]);
           const responseMap = await analyzeMarketBatch(batch.map(({ cacheRows, ...ladder }) => ladder));
           setBatchStatus({ phase: 'received', message: 'Response received; validating and caching every line.', batch: batchNumber, total: batchTotal, ladders: batch.length, lines: batchLines });
-          setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'BATCH RESPONSE RECEIVED · batch ' + batchNumber + '/' + batchTotal + ' · returned ticker results=' + responseMap.size }].slice(-40));
+          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'BATCH RESPONSE RECEIVED · batch ' + batchNumber + '/' + batchTotal + ' · returned ticker results=' + responseMap.size }]);
           for (const ladder of batch) {
             for (const row of ladder.cacheRows) {
               const data = responseMap.get(row.market.ticker);
@@ -331,20 +418,20 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           if (!cancelled) {
             setProgress('OpenAI ladder analysis: ' + completedLadders + ' / ' + ladderTasks.length + ' ladders · ' + completedLines + ' lines');
             setBatchStatus({ phase: 'complete', message: 'Batch received, validated, and cached successfully.', batch: batchNumber, total: batchTotal, ladders: batch.length, lines: batchLines });
-            setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'BATCH COMPLETE · batch ' + batchNumber + '/' + batchTotal + ' · cached=' + batchLines + ' lines' }].slice(-40));
+            updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'BATCH COMPLETE · batch ' + batchNumber + '/' + batchTotal + ' · cached=' + batchLines + ' lines' }]);
           }
         }
         if (cancelled) return;
-        setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'REFRESH COMPLETE · valid stats=' + Object.keys(nextStats).length + ' · stats errors=' + Object.keys(nextErrors).length + ' · AI analyses=' + Object.keys(nextAnalyses).length }].slice(-40));
+        updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'REFRESH COMPLETE · valid stats=' + Object.keys(nextStats).length + ' · stats errors=' + Object.keys(nextErrors).length + ' · AI analyses=' + Object.keys(nextAnalyses).length }]);
         setBatchStatus((old) => ({ ...old, phase: 'complete', message: 'All ladder batches completed; all returned lines are cached.' }));
         setStatsByKey(nextStats); setAnalyses(nextAnalyses); setAnalysisErrors(nextErrors); setStatsResolved(true); setProgress('');
       } catch (e) {
         if (!cancelled) {
           setStatsByKey(nextStats); setAnalyses(nextAnalyses); setAnalysisErrors(nextErrors); setStatsResolved(false);
           setBatchStatus((old) => ({ ...old, phase: 'error', message: 'Batch failed: ' + (e.message || String(e)) }));
-          setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'REFRESH ERROR · ' + (e.message || String(e)) + ' · qualification scan blocked because ladder analysis is incomplete.' }].slice(-40));
+          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'REFRESH ERROR · ' + (e.message || String(e)) + ' · qualification scan blocked because ladder analysis is incomplete.' }]);
           setError(e.message || 'Prediction analysis failed'); setProgress('Ladder analysis failed; qualification scan was not started.');
-          onScanResolved?.({ profileId: seasonProfile.id, autoPlay: scanRequest?.autoPlay === true, selected: false, reason: 'analysis-failed' });
+          finishScan({ profileId: seasonProfile.id, autoPlay: scanRequest?.autoPlay === true, selected: false, reason: 'analysis-failed' });
         }
       } finally {
         refreshRecord.completed = true;
@@ -428,7 +515,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
       const risk = seasonProfile.riskByWorthCondition?.[worthCondition] || '';
       const baseballEnabled = seasonProfile.baseballNoStrategy === true || seasonProfile.selectionStrategy === 'baseball-no';
       const gates = { standard: { probability: 0.76, payout: 1.34 }, value: { probability: 0.70, payout: 1.51 }, highroller: { probability: 0.61, payout: 1.67 } };
-      if (!mode || !risk) { setProgress('Piece is not ready for play: configure strategy and risk for its current worth condition.'); setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'SCAN STOPPED · strategy or risk is not configured for ' + worthCondition }].slice(-40)); onScanResolved?.({ profileId: seasonProfile.id, autoPlay: scanRequest?.autoPlay === true, selected: false, reason: 'strategy-not-configured' }); return; }
+      if (!mode || !risk) { setProgress('Piece is not ready for play: configure strategy and risk for its current worth condition.'); updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'SCAN STOPPED · strategy or risk is not configured for ' + worthCondition }]); finishScan({ profileId: seasonProfile.id, autoPlay: scanRequest?.autoPlay === true, selected: false, reason: 'strategy-not-configured' }); return; }
       const gate = { ...(gates[mode] || gates.standard) };
       if (risk === 'probability') { gate.payout = 1.20; }
       if (risk === 'value') { gate.probability = Math.max(0.5, gate.probability - 0.06); }
@@ -509,22 +596,32 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
             const payoutText = payout == null ? 'n/a' : payout.toFixed(2) + 'x';
             const floorsText = 'probability floor=' + (probabilityFloor * 100).toFixed(1) + '% · payout floor=' + (payoutFloor == null ? 'N/A (MLB)' : '>' + payoutFloor.toFixed(2) + 'x');
             if (!analysis?.prediction) {
-              setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'LINE CHECK · ' + p.team + ' · ' + pass.side + ' ' + line.line + ' · probability=n/a · payout=' + payoutText + ' · ' + floorsText + ' · result=analysis unavailable; continuing.' }].slice(-40));
+              updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'LINE CHECK · ' + p.team + ' · ' + pass.side + ' ' + line.line + ' · probability=n/a · payout=' + payoutText + ' · ' + floorsText + ' · result=analysis unavailable; continuing.' }]);
               continue;
             }
             if (probability != null && probability < probabilityFloor) {
-              setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'LINE CHECK · ' + p.team + ' · ' + pass.side + ' ' + line.line + ' · probability=' + probabilityText + ' · payout=' + payoutText + ' · ' + floorsText + ' · result=STOP: probability below floor.' }].slice(-40));
-              setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'PASS STOP · ' + p.team + ' · ' + pass.side + ' · line ' + line.line + ' probability=' + probabilityText + ' fell below floor=' + (probabilityFloor * 100).toFixed(1) + '%. Stopping this direction and moving to the next side or ladder.' }].slice(-40));
+              updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'LINE CHECK · ' + p.team + ' · ' + pass.side + ' ' + line.line + ' · probability=' + probabilityText + ' · payout=' + payoutText + ' · ' + floorsText + ' · result=STOP: probability below floor.' }]);
+              updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'PASS STOP · ' + p.team + ' · ' + pass.side + ' · line ' + line.line + ' probability=' + probabilityText + ' fell below floor=' + (probabilityFloor * 100).toFixed(1) + '%. Stopping this direction and moving to the next side or ladder.' }]);
               break;
             }
             const candidate = qualifies(p, line, analysis, pass.side, stats);
             const payoutPass = isBaseball || (payout != null && payout > gate.payout);
             const probabilityPass = probability != null && probability >= probabilityFloor;
-            const lineResult = candidate ? 'QUALIFIED' : !probabilityPass ? 'probability unavailable' : !payoutPass ? 'payout below floor; continuing scan' : 'other strategy/edge filter not met';
-            setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'LINE CHECK · ' + p.team + ' · ' + pass.side + ' ' + line.line + ' · probability=' + probabilityText + ' · payout=' + payoutText + ' · ' + floorsText + ' · result=' + lineResult + (ask == null ? ' · ask unavailable' : ' · ask=' + (ask * 100).toFixed(1) + '¢') }].slice(-40));
+            const lineResult = candidate ? 'QUALIFIED'
+              : ask == null ? 'ask unavailable'
+              : !probabilityPass ? 'probability below floor'
+              : !payoutPass ? 'payout below floor; continuing scan'
+              : leagueFor(p) === 'MLB' && !baseballEnabled ? 'baseball NO strategy disabled'
+              : leagueFor(p) === 'MLB' && (pass.side !== 'NO' || analysis.mlbEligibility?.eligible !== true) ? 'MLB eligibility/side check failed'
+              : mode === 'value' && !pieceQuotaFilled ? 'value quota not filled'
+              : mode === 'value' && Number(line.line) > Math.min(Number(stats.team?.pointsPerGame) || Infinity, Number(stats.team?.recent5PPG) || Number(stats.team?.pointsPerGame) || Infinity) * 0.9 ? 'line is not at least 10% below scoring average'
+              : mode === 'highroller' && !((leagueFor(p) === 'NFL' && Number(stats.team?.pointsPerGame) >= 22 && Number(stats.opponent?.pointsAllowedPerGame) >= 22) || (leagueFor(p) === 'NBA' && Number(stats.team?.pointsPerGame) >= 110 && Number(stats.opponent?.pointsAllowedPerGame) >= 110)) ? 'highroller shootout screen failed'
+              : probability <= ask ? 'model edge is not above market ask'
+              : 'strategy filter rejected candidate';
+            updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'LINE CHECK · ' + p.team + ' · ' + pass.side + ' ' + line.line + ' · probability=' + probabilityText + ' · payout=' + payoutText + ' · ' + floorsText + ' · result=' + lineResult + (ask == null ? ' · ask unavailable' : ' · ask=' + (ask * 100).toFixed(1) + '¢') }]);
             if (candidate) {
               selectionList.push(candidate);
-              setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'QUALIFIED · ' + p.team + ' · ' + pass.side + ' ' + line.line + ' · probability=' + Math.round(candidate.probability * 100) + '% · ask=' + Math.round(candidate.ask * 100) + '¢ · payout=' + candidate.payoutMultiple.toFixed(2) + 'x · edge=' + Math.round(candidate.edge * 100) + '¢' }].slice(-40));
+              updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'QUALIFIED · ' + p.team + ' · ' + pass.side + ' ' + line.line + ' · probability=' + Math.round(candidate.probability * 100) + '% · ask=' + Math.round(candidate.ask * 100) + '¢ · payout=' + candidate.payoutMultiple.toFixed(2) + 'x · edge=' + Math.round(candidate.edge * 100) + '¢' }]);
             }
           }
         }
@@ -613,7 +710,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
             baselineAnalysis: baseline?.prediction || null, finalInterrogation: review,
           });
         } catch (error) {
-          setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'RECORD SAVE FAILED · ' + candidate.ticker + ' · ' + error.message }].slice(-40));
+          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'RECORD SAVE FAILED · ' + candidate.ticker + ' · ' + error.message }]);
         }
         const interrogation = review?.interrogation || {};
         const motivationPoints = Number(interrogation.motivationAdjustmentPoints) || 0;
@@ -623,7 +720,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
         const scoreboardText = scoreboard.verified
           ? 'scoreboard=' + (scoreboard.source || 'verified') + '/' + (scoreboard.status || 'UNKNOWN') + ' · event=' + (scoreboard.event?.eventId || scoreboard.eventId || 'identified')
           : 'scoreboard=UNVERIFIED · ' + (scoreboard.reason || reviewError || 'no event verification details');
-        setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FINAL INTERROGATION' + (review?.cacheHit ? ' · LADDER CACHE HIT (7m)' : '') + ' · ' + candidate.team + ' · ' + candidate.side + ' ' + candidate.line + ' · verdict=' + verdict + ' · side probability=' + (sideProbability * 100).toFixed(1) + '% · motivation=' + (motivationPoints > 0 ? '+' : '') + motivationPoints + 'pp (' + motivationText + ') · opponent=' + opponentPercentile + ' percentile · ' + scoreboardText + ' · ' + (interrogation.closingTimeAssessment || reviewError || 'pregame checked') }].slice(-40));
+        updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FINAL INTERROGATION' + (review?.cacheHit ? ' · LADDER CACHE HIT (7m)' : '') + ' · ' + candidate.team + ' · ' + candidate.side + ' ' + candidate.line + ' · verdict=' + verdict + ' · side probability=' + (sideProbability * 100).toFixed(1) + '% · motivation=' + (motivationPoints > 0 ? '+' : '') + motivationPoints + 'pp (' + motivationText + ') · opponent=' + opponentPercentile + ' percentile · ' + scoreboardText + ' · ' + (interrogation.closingTimeAssessment || reviewError || 'pregame checked') }]);
       }
       if (interrogatedCandidates.length) onActivity?.('CANDIDATES_INTERROGATED', interrogatedCandidates.length + ' qualified candidates saved to Records and Prediction History for ' + seasonProfile.name);
       const rankedCandidates = interrogatedCandidates.filter((item) => item.finalVerdict === 'KEEP').sort((a, b) => {
@@ -663,16 +760,16 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
       } catch (e) { setError(e.message || 'Could not save piece selection to Play Box'); throw e; }
       if (orderedSelections.length) {
         setProgress('Selection complete · 1 matchup-vetted game selected from ' + selectionList.length + ' qualified candidates; ' + rankedCandidates.length + ' passed final interrogation.');
-        setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'SELECTION RESOLVED · scanned ' + scannedLines + ' lines and evaluated ' + evaluatedSides + ' side(s); ' + interrogatedCandidates.length + ' qualified candidates interrogated and recorded; ' + rankedCandidates.length + ' passed final review; final selection=' + (finalSelection ? finalSelection.ticker + ' ' + finalSelection.side : 'none') + ' using risk=' + risk + '.' }].slice(-40));
+        updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'SELECTION RESOLVED · scanned ' + scannedLines + ' lines and evaluated ' + evaluatedSides + ' side(s); ' + interrogatedCandidates.length + ' qualified candidates interrogated and recorded; ' + rankedCandidates.length + ' passed final review; final selection=' + (finalSelection ? finalSelection.ticker + ' ' + finalSelection.side : 'none') + ' using risk=' + risk + '.' }]);
         onActivity?.('WEEK_SCAN_COMPLETE', '1 final selection queued in Play Box from ' + selectionList.length + ' qualified candidates for ' + seasonProfile.name);
-        onScanResolved?.({ profileId: seasonProfile.id, autoPlay: scanRequest?.autoPlay === true, selected: true });
+        finishScan({ profileId: seasonProfile.id, autoPlay: scanRequest?.autoPlay === true, selected: true });
       } else {
         const message = selectionList.length ? 'No candidate passed final matchup interrogation.' : 'No qualifying game found in the current dataset.';
         setProgress(message + (isAuto ? ' Auto play stopped; returning to Dashboard.' : ' Returning to Dashboard.'));
-        setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'NO SELECTION · checked ' + orderedPredictions.length + ' prediction entries and their available lines; none passed the scanner and final matchup safety review.' }].slice(-40));
-        onScanResolved?.({ profileId: seasonProfile.id, autoPlay: scanRequest?.autoPlay === true, selected: false, reason: 'no-qualified-selection' });
+        updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'NO SELECTION · checked ' + orderedPredictions.length + ' prediction entries and their available lines; none passed the scanner and final matchup safety review.' }]);
+        finishScan({ profileId: seasonProfile.id, autoPlay: scanRequest?.autoPlay === true, selected: false, reason: 'no-qualified-selection' });
       }
-    })().catch((e) => { setError(e.message || 'Weekly scan failed'); setDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'SCAN ERROR · ' + (e.message || String(e)) }].slice(-40)); onScanResolved?.({ profileId: seasonProfile.id, autoPlay: scanRequest?.autoPlay === true, selected: false, reason: 'scan-error' }); });
+    })().catch((e) => { setError(e.message || 'Weekly scan failed'); updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'SCAN ERROR · ' + (e.message || String(e)) }]); finishScan({ profileId: seasonProfile.id, autoPlay: scanRequest?.autoPlay === true, selected: false, reason: 'scan-error' }); });
   }, [scanRequest, seasonProfile, predictions, predictionDatasetSignature, statsByKey, statsResolved, autoRetryCount, onQueueSelection, onScanResolved]);
 
   function setSide(p, side) {
