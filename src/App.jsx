@@ -43,6 +43,30 @@ function StatCard({ title, value, note, icon: Icon, tone = 'gold', trend }) {
   </div>;
 }
 
+
+function groupQualifiedReviewLadders(records) {
+  const groups = new Map();
+  for (const record of records) {
+    if (!record.isQualifiedCandidate) continue;
+    const key = [
+      record.seasonPieceId || 'unassigned',
+      record.season ?? '',
+      record.week || '',
+      record.matchup || record.event || record.market || record.ticker || record.id,
+    ].join('|');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(record);
+  }
+  return [...groups.entries()].map(([key, lines]) => ({
+    key,
+    lines: lines.sort((a, b) =>
+      (Number(a.line) - Number(b.line)) ||
+      String(a.side || '').localeCompare(String(b.side || '')) ||
+      (Date.parse(a.timestamp || '') - Date.parse(b.timestamp || ''))
+    ),
+  })).sort((a, b) => Date.parse(b.lines[0]?.timestamp || '') - Date.parse(a.lines[0]?.timestamp || ''));
+}
+
 function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, paperMode, onNavigate, onActivity, onStartWeek, playBox = [], onAddToPlayBox, onRemoveFromPlayBox, onCommitPlayBox, committingPlayBox, kalshiConnected = false }) {
   const [records, setRecords] = useState([]);
   const [seasonProfiles, setSeasonProfiles] = useState([]);
@@ -161,6 +185,45 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     } finally { setPlacingRecordId(''); }
   }
 
+  const qualifiedLadders = groupQualifiedReviewLadders(records);
+  const ordinaryRecords = records.filter((record) => !record.isQualifiedCandidate);
+  const renderRecordRow = (r) => {
+    const price = Number(r.price);
+    const payout = price > 0 ? (100 / price).toFixed(2) + 'x' : '—';
+    const eligiblePieces = seasonProfiles.filter((p) => p.activePlayer !== false && String(p.status || 'active').toLowerCase() === 'active' && Number(p.originalAllocation ?? p.initialBalance ?? p.balance ?? p.quotaValue) > 0 && pieceCommitments[p.id] !== true && !playBox.some((item) => item.profileId === p.id));
+    const selectedId = selectedPieceByRecord[r.id] || '';
+    const selectedPiece = eligiblePieces.find((p) => p.id === selectedId);
+    const committed = selectedPiece ? pieceCommitments[selectedPiece.id] === true : false;
+    const alreadyPlaced = !!r.placedTradeId || placedRecordIds.includes(r.id);
+    const queuedForPiece = playBox.some((item) => item.profileId === selectedId && item.sourceRecordId === r.id);
+    const reviewAllowsQueue = !r.isQualifiedCandidate || String(r.finalVerdict || '').toUpperCase() === 'KEEP';
+    const canQueueSelection = !!selectedPiece && reviewAllowsQueue && !committed && !alreadyPlaced && !!r.ticker && price > 0 && price < 100 && (selectedPiece.paperMode === true || kalshiConnected);
+    const modelProbability = r.finalSideProbability != null
+      ? Number(r.finalSideProbability) * 100
+      : r.modelProbability != null ? Number(r.modelProbability) * 100 : Number(r.probability);
+    return <tr key={r.id}>
+      <td>{r.isQualifiedCandidate ? (r.line ?? '—') : new Date(r.timestamp).toLocaleString()}</td>
+      {!r.isQualifiedCandidate && <td>{r.matchup}</td>}
+      {!r.isQualifiedCandidate && <td>{r.market}</td>}
+      <td>{r.side}</td>
+      <td>{Number.isFinite(modelProbability) ? Math.round(modelProbability) + '%' : '—'}</td>
+      <td>{r.price}¢</td><td>{payout}</td>
+      <td><span className="status-pill">{r.isQualifiedCandidate ? (r.finalVerdict || 'REVIEW') : (r.status || 'open')}</span></td>
+      <td><div className="record-place-control">
+        <select value={selectedId} onChange={(event) => setSelectedPieceByRecord((old) => ({ ...old, [r.id]: event.target.value }))}>
+          <option value="">Select piece</option>
+          {eligiblePieces.map((p) => <option key={p.id} value={p.id}>{p.name + ' · ' + (p.paperMode ? 'Paper' : 'Live') + ' · ' + String.fromCharCode(36) + Number(p.originalAllocation ?? p.initialBalance ?? p.balance ?? p.quotaValue).toFixed(2)}</option>)}
+        </select>
+        <button className="secondary-btn" disabled={!selectedPiece || placingRecordId === r.id || alreadyPlaced || queuedForPiece || !canQueueSelection} onClick={() => placeDashboardRecord(r)}>{placingRecordId === r.id ? 'Adding…' : queuedForPiece ? 'In Play Box' : r.isQualifiedCandidate && !reviewAllowsQueue ? 'Review only' : selectedPiece ? 'Add to Play Box' : 'Select piece'}</button>
+        {recordActionMessage[r.id] && <small className="record-action-message">{recordActionMessage[r.id]}</small>}
+        {committed && <small className="record-action-message">Piece already committed this week.</small>}
+        {queuedForPiece && <small className="record-action-message">This piece is in the Play Box.</small>}
+        {alreadyPlaced && <small className="record-action-message">Already committed.</small>}
+      </div></td>
+      <td><button className="danger-text-btn" onClick={async () => { await deleteTrade(dataFolder.handle, r.id); setRecords((old) => old.filter((item) => item.id !== r.id)); onActivity?.('RECORD_REMOVED', 'Record removed · ' + (r.market || r.matchup)); }}>Remove</button></td>
+    </tr>;
+  };
+
   // Warm the local market cache when Dashboard opens; the scanner viewer stays collapsed.
   useEffect(() => {
     const root = dataFolder?.handle;
@@ -196,40 +259,36 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
         {playBox.length ? (
           <div className="table-wrap"><table><thead><tr><th>PIECE</th><th>MATCHUP</th><th>CONTRACT</th><th>ALLOCATION / COMBINED TOTAL</th><th>STATUS</th><th></th></tr></thead><tbody>{playBox.map((item) => <tr key={item.id}><td>{item.pieceName}</td><td>{item.matchup || item.event}</td><td>{item.side} {item.line} · {item.ticker}</td><td>$ {Number(item.allocation || 0).toFixed(2)} · Combined line total: $ {playBox.filter((entry) => entry.ticker === item.ticker && entry.side === item.side && entry.line === item.line && entry.paper === item.paper).reduce((sum, entry) => sum + Number(entry.allocation || 0), 0).toFixed(2)}</td><td><span className="status-pill">In Play Box · {item.paper ? 'Paper' : 'Live'}</span></td><td><button className="danger-text-btn" onClick={async () => { try { await onRemoveFromPlayBox?.(item); } catch (error) { window.alert(error.message || 'Could not remove Play Box item.'); } }}>Remove</button></td></tr>)}</tbody></table></div>
         ) : <div className="empty-state"><b>Play Box is empty</b><span>Add selections from Dashboard records or the AI piece selection.</span></div>}
-        <div className="panel-heading dashboard-records-heading"><div><h2>Records · {records.length}</h2><p>Qualified-review status ladder from AI Predictions. Rebuilt after each piece starts its week.</p></div></div>
+        <div className="panel-heading dashboard-records-heading"><div><h2>Records · {records.length}</h2><p>Qualified-review candidates grouped into matchup ladders. Rebuilt after each piece starts its week.</p></div></div>
         {records.length ? (
-          <div className="table-wrap"><table><thead><tr><th>RECORDED</th><th>MATCHUP</th><th>MARKET</th><th>SIDE</th><th>MODEL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>STATUS</th><th>PLACE BET</th><th>ACTION</th></tr></thead><tbody>
-            {records.map((r) => {
-              const price = Number(r.price);
-              const payout = price > 0 ? (100 / price).toFixed(2) + 'x' : '—';
-              const eligiblePieces = seasonProfiles.filter((p) => p.activePlayer !== false && String(p.status || 'active').toLowerCase() === 'active' && Number(p.originalAllocation ?? p.initialBalance ?? p.balance ?? p.quotaValue) > 0 && pieceCommitments[p.id] !== true && !playBox.some((item) => item.profileId === p.id));
-              const selectedId = selectedPieceByRecord[r.id] || '';
-              const selectedPiece = eligiblePieces.find((p) => p.id === selectedId);
-              const committed = selectedPiece ? pieceCommitments[selectedPiece.id] === true : false;
-              const alreadyPlaced = !!r.placedTradeId || placedRecordIds.includes(r.id);
-              const queuedForPiece = playBox.some((item) => item.profileId === selectedId && item.sourceRecordId === r.id);
-              const reviewAllowsQueue = !r.isQualifiedCandidate || String(r.finalVerdict || '').toUpperCase() === 'KEEP';
-              const canQueueSelection = !!selectedPiece && reviewAllowsQueue && !committed && !alreadyPlaced && !!r.ticker && price > 0 && price < 100 && (selectedPiece.paperMode === true || kalshiConnected);
-              return <tr key={r.id}>
-                <td>{new Date(r.timestamp).toLocaleString()}</td><td>{r.matchup}</td><td>{r.market}</td><td>{r.side}</td>
-                <td>{r.modelProbability == null ? (r.probability + '%') : Math.round(Number(r.modelProbability) * 100) + '%'}</td>
-                <td>{r.price}¢</td><td>{payout}</td><td><span className="status-pill">{r.status || 'open'}</span></td>
-                <td><div className="record-place-control">
-                  <select value={selectedId} onChange={(event) => setSelectedPieceByRecord((old) => ({ ...old, [r.id]: event.target.value }))}>
-                    <option value="">Select piece</option>
-                    {eligiblePieces.map((p) => <option key={p.id} value={p.id}>{p.name + ' · ' + (p.paperMode ? 'Paper' : 'Live') + ' · ' + String.fromCharCode(36) + Number(p.originalAllocation ?? p.initialBalance ?? p.balance ?? p.quotaValue).toFixed(2) + (pieceCommitments[p.id] ? ' · Committed' : '')}</option>)}
-                  </select>
-                  <button className="secondary-btn" disabled={!selectedPiece || placingRecordId === r.id || alreadyPlaced || queuedForPiece || !canQueueSelection} onClick={() => placeDashboardRecord(r)}>{placingRecordId === r.id ? 'Adding…' : queuedForPiece ? 'In Play Box' : r.isQualifiedCandidate && !reviewAllowsQueue ? 'Review only' : selectedPiece ? 'Add to Play Box' : 'Select piece'}</button>
-                  {recordActionMessage[r.id] && <small className="record-action-message">{recordActionMessage[r.id]}</small>}
-                  {committed && <small className="record-action-message">Piece already committed this week.</small>}
-                  {queuedForPiece && <small className="record-action-message">This piece is in the Play Box.</small>}{alreadyPlaced && <small className="record-action-message">Already committed.</small>}
-                </div></td>
-                <td><button className="danger-text-btn" onClick={async () => { await deleteTrade(dataFolder.handle, r.id); setRecords((old) => old.filter((item) => item.id !== r.id)); onActivity?.('RECORD_REMOVED', 'Record removed · ' + r.market); }}>Remove</button></td>
-              </tr>;
+          <div className="records-ladder-list" style={{display:'grid',gap:14}}>
+            {qualifiedLadders.map((ladder) => {
+              const first = ladder.lines[0];
+              const sourcePiece = seasonProfiles.find((piece) => piece.id === first.seasonPieceId);
+              return <section className="panel qualified-record-ladder" key={ladder.key} style={{padding:14}}>
+                <div className="panel-heading" style={{marginBottom:10}}>
+                  <div>
+                    <h3 style={{margin:0}}>{first.matchup || first.event || first.market || 'Qualified matchup'}</h3>
+                    <p style={{marginTop:4}}>{first.league || String(first.ticker || '').match(/^KX([A-Z]+)TEAMTOTAL-/i)?.[1] || 'Team total'} · {first.season ? 'Season ' + first.season : ''}{first.week ? ' · ' + first.week : ''}{sourcePiece ? ' · ' + sourcePiece.name : ''} · {ladder.lines.length} qualified rungs</p>
+                  </div>
+                  <span className="status-pill">Qualified review ladder</span>
+                </div>
+                <div className="table-wrap"><table>
+                  <thead><tr><th>LINE</th><th>SIDE</th><th>MODEL / FINAL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>VERDICT</th><th>PLACE BET</th><th>ACTION</th></tr></thead>
+                  <tbody>{ladder.lines.map(renderRecordRow)}</tbody>
+                </table></div>
+              </section>;
             })}
-          </tbody></table></div>
+            {ordinaryRecords.length > 0 && <section className="panel" style={{padding:14}}>
+              <div className="panel-heading"><div><h3 style={{margin:0}}>Other records</h3><p>Non-qualified prediction records.</p></div></div>
+              <div className="table-wrap"><table>
+                <thead><tr><th>RECORDED</th><th>MATCHUP</th><th>MARKET</th><th>SIDE</th><th>MODEL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>STATUS</th><th>PLACE BET</th><th>ACTION</th></tr></thead>
+                <tbody>{ordinaryRecords.map(renderRecordRow)}</tbody>
+              </table></div>
+            </section>}
+          </div>
         ) : <div className="empty-state"><div className="empty-icon"><ClipboardList size={22}/></div><b>No records yet</b><span>Use Record in AI Predictions to add an entry here.</span></div>}
-        <div className="table-foot"><span>Saved locally in your season/week records</span><span>{records.length} records</span></div>
+        <div className="table-foot"><span>Saved locally in your season/week records</span><span>{qualifiedLadders.length} ladders · {records.length} records</span></div>
       </section>
     </div>
     <section className="season-pieces-section">
