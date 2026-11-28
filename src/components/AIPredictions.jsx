@@ -595,6 +595,8 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           strategy: mode, risk, qualifiedAt: new Date().toISOString(),
         };
       };
+      setBatchStatus({ phase: 'qualifying', message: 'Scanning cached model probabilities and current asks to locate qualifying matches.', batch: 0, total: orderedPredictions.length, ladders: orderedPredictions.length, lines: 0 });
+      setProgress('Locating qualifying matches across ' + orderedPredictions.length + ' prediction ladders…');
       for (const p of orderedPredictions) {
         const gameTime = p.occurrenceTime || p.gameTime;
         if (gameTime && Number.isFinite(Date.parse(gameTime)) && Date.parse(gameTime) <= Date.now()) continue;
@@ -813,11 +815,14 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
         setProgress('Selection complete · 1 matchup-vetted game selected from ' + selectionList.length + ' qualified candidates; ' + rankedCandidates.length + ' passed final interrogation.');
         updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'SELECTION RESOLVED · scanned ' + scannedLines + ' lines and evaluated ' + evaluatedSides + ' side(s); ' + interrogatedCandidates.length + ' qualified candidates interrogated and recorded; ' + rankedCandidates.length + ' passed final review; final selection=' + (finalSelection ? finalSelection.ticker + ' ' + finalSelection.side : 'none') + ' using risk=' + risk + '.' }]);
         onActivity?.('WEEK_SCAN_COMPLETE', '1 final selection queued in Play Box from ' + selectionList.length + ' qualified candidates for ' + seasonProfile.name);
+        setBatchStatus({ phase: 'complete', message: 'Final interrogation complete. One qualified selection was queued.', batch: interrogationIndex, total: uniqueQualifiedCandidates.length, ladders: uniqueQualifiedCandidates.length, lines: scannedLines });
+        setProgress('Selection complete · final interrogation passed.');
         finishScan({ profileId: seasonProfile.id, autoPlay: scanRequest?.autoPlay === true, selected: true });
       } else {
         const message = selectionList.length ? 'No candidate passed final matchup interrogation.' : 'No qualifying game found in the current dataset.';
         setProgress(message + (isAuto ? ' Auto play stopped; returning to Dashboard.' : ' Returning to Dashboard.'));
         updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'NO SELECTION · checked ' + orderedPredictions.length + ' prediction entries and their available lines; none passed the scanner and final matchup safety review.' }]);
+        setBatchStatus({ phase: 'complete', message: 'Qualification scan and final interrogation complete. No candidate passed all requirements.', batch: interrogationIndex || 0, total: uniqueQualifiedCandidates.length, ladders: uniqueQualifiedCandidates.length, lines: scannedLines });
         finishScan({ profileId: seasonProfile.id, autoPlay: scanRequest?.autoPlay === true, selected: false, reason: 'no-qualified-selection' });
       }
     })().catch((e) => { setError(e.message || 'Weekly scan failed'); updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'SCAN ERROR · ' + (e.message || String(e)) }]); finishScan({ profileId: seasonProfile.id, autoPlay: scanRequest?.autoPlay === true, selected: false, reason: 'scan-error' }); });
@@ -900,20 +905,28 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
         <div className="status-pill">{busy ? 'Analyzing markets' : 'Analysis ready'}</div>
       </div>
       {autoPlayActive && <div className="notice auto-play-loading" role="status"><RefreshCw size={17} className="spin"/><div><b>Please wait while auto play resolves.</b><span>All navigation is disabled until this season piece finishes selection or reports failure.</span></div></div>}
-      <div className="notice" style={{display:'block',marginBottom:12}}>
-        <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}>
-          <div style={{display:'flex',alignItems:'center',gap:8}}><RefreshCw size={16}/><b>OpenAI ladder processing</b></div>
-          <span className="status-pill">{batchStatus.phase === 'sending' ? 'Request sent' : batchStatus.phase === 'received' ? 'Response received' : batchStatus.phase === 'error' ? 'Batch error' : batchStatus.phase === 'complete' ? 'Complete' : 'Idle'}</span>
-        </div>
-        <div style={{marginTop:6}}>{batchStatus.message}</div>
-        {batchStatus.batch > 0 && <small style={{display:'block',marginTop:4}}>Batch {batchStatus.batch} / {batchStatus.total} · {batchStatus.ladders} ladders · {batchStatus.lines} lines</small>}
-      </div>
       {!root && <div className="notice"><div className="notice-icon"><BrainCircuit size={18}/></div><div><b>Connect a data folder</b><span>ESPN and OpenAI results are cached in its meta folder.</span></div></div>}
       {error && <div className="notice error-notice"><b>{error}</b></div>}
       {(progress || debugEntries.length > 0) && <div className="notice" style={{display:'block'}}><div style={{display:'flex',alignItems:'center',gap:8}}><RefreshCw size={16}/><b>{progress || 'Refresh diagnostics'}</b></div>{autoRetryAt && <div style={{marginTop:6,fontVariantNumeric:'tabular-nums'}}>Next auto scan in {autoRetrySeconds}s</div>}<details open style={{marginTop:8}}><summary style={{cursor:'pointer',fontWeight:600}}>Debug details ({debugEntries.length})</summary><div style={{marginTop:8,maxHeight:220,overflowY:'auto',fontFamily:'monospace',fontSize:11,lineHeight:1.5,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{debugEntries.map((item,index)=><div key={index}>[{item.time}] {item.message}</div>)}</div></details></div>}
       <section className="panel">
         <div className="panel-heading"><div><h2>AI prediction entries · {predictions.length}</h2><p>NFL/NBA/MLB entries are populated automatically. The active season piece's strategy filters the entries shown here.</p></div></div>
-        <div className="piece-instruction-box"><label htmlFor="active-season-piece">Active season piece</label><select id="active-season-piece" value={selectedPieceId} onChange={(e) => { const id = e.target.value; const profile = seasonProfiles.find((item) => item.id === id); setSelectedPieceId(id); if (profile) { setSeasonProfile(profile); setSeason(profile.season); setPiecePrompt(profile.piecePrompt || profile.pieceMessages?.filter((item) => item.role === 'user').slice(-1)[0]?.content || ''); setStatsByKey({}); setStatsResolved(false); setAnalyses({}); setAnalysisErrors({}); setAutoRetryCount(0); handledScanRef.current = null; } }}>{seasonProfiles.filter((profile) => profile.activePlayer !== false).map((profile) => <option key={profile.id} value={profile.id}>{profile.name} · {profile.selectionStrategy || "standard"}</option>)}</select><div className="piece-instruction-current"><b>Saved piece instruction</b><span>{piecePrompt || 'No instruction saved. Open the piece avatar on Dashboard or Game Day to send it a message.'}</span></div></div>
+        <div style={{display:'grid',gridTemplateColumns:'minmax(240px, 42%) minmax(0, 1fr)',gap:14,alignItems:'stretch',overflow:'visible',marginBottom:16}}>
+          <div className="piece-instruction-box" style={{width:'100%',minWidth:0,maxWidth:'100%',boxSizing:'border-box',overflow:'visible'}}>
+            <label htmlFor="active-season-piece">Active season piece</label>
+            <select id="active-season-piece" value={selectedPieceId} onChange={(e) => { const id = e.target.value; const profile = seasonProfiles.find((item) => item.id === id); setSelectedPieceId(id); if (profile) { setSeasonProfile(profile); setSeason(profile.season); setPiecePrompt(profile.piecePrompt || profile.pieceMessages?.filter((item) => item.role === 'user').slice(-1)[0]?.content || ''); setStatsByKey({}); setStatsResolved(false); setAnalyses({}); setAnalysisErrors({}); setAutoRetryCount(0); handledScanRef.current = null; setBatchStatus({ phase: 'cache-read', message: 'Loading this piece and restoring its saved model analysis from metadata.', batch: 0, total: 0, ladders: 0, lines: 0 }); setProgress('Restoring saved metadata for ' + profile.name); } }}>{seasonProfiles.filter((profile) => profile.activePlayer !== false).map((profile) => <option key={profile.id} value={profile.id}>{profile.name} · {profile.selectionStrategy || "standard"}</option>)}</select>
+            <div className="piece-instruction-current"><b>Saved piece instruction</b><span>{piecePrompt || 'No instruction saved. Open the piece avatar on Dashboard or Game Day to send it a message.'}</span></div>
+          </div>
+          <div className="notice" role="status" aria-live="polite" style={{display:'block',minWidth:0,minHeight:138,boxSizing:'border-box',overflow:'visible',position:'relative'}}>
+            <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>
+              <div style={{display:'flex',alignItems:'center',gap:8,minWidth:0}}><RefreshCw size={16} className={busy ? 'spin' : ''}/><b>Active piece activity</b></div>
+              <span className="status-pill">{({ 'cache-read':'Restoring metadata', 'stats-cache':'Statistics cache', 'stats-internet':'Internet statistics', 'analysis-cache':'Model cache', 'analysis-internet':'Internet batch', sending:'Batch request sent', received:'Batch response received', qualifying:'Finding qualifying matches', interrogation:'Final interrogation', complete:'Complete', error:'Error' })[batchStatus.phase] || (busy ? 'Processing' : 'Ready')}</span>
+            </div>
+            <div style={{marginTop:10,fontWeight:600}}>{progress || batchStatus.message || 'Waiting for this season piece.'}</div>
+            <div style={{marginTop:6,fontSize:12,opacity:.82}}>{batchStatus.message}</div>
+            {batchStatus.batch > 0 && <small style={{display:'block',marginTop:8}}>Step {batchStatus.batch} / {batchStatus.total} · {batchStatus.ladders} ladders · {batchStatus.lines} lines</small>}
+            {autoRetryAt && <small style={{display:'block',marginTop:6,fontVariantNumeric:'tabular-nums'}}>Next automatic attempt in {autoRetrySeconds}s</small>}
+          </div>
+        </div>
         {!predictions.length ? (
           <div className="empty-state"><div className="empty-icon"><AlertCircle size={22}/></div><b>No AI prediction entries selected</b><span>Open Live Market Scanner and use Add ladder on a team-total market.</span></div>
         ) : (
