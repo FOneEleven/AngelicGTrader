@@ -285,31 +285,12 @@ export function confirmedWalletReturns(trades = []) {
 export async function readSeasonTrades(root, profile) {
   if (!profile) return [];
   const trades = [];
-  const profiles = await listSeasonProfiles(root);
-  const selectedLines = Array.isArray(profile.selectedLines) ? profile.selectedLines : [];
   for (const week of WEEKS) {
     const rows = await readTrades(root, profile.season, week);
     for (const trade of rows) {
-      if (trade.seasonPieceId === profile.id) {
-        trades.push({ ...trade, week });
-        continue;
-      }
-      // Legacy Dashboard commits may have an open trade row without
-      // seasonPieceId. Recover ownership only when the exact selected ticker
-      // and week identify this profile uniquely within the season.
-      if (trade.seasonPieceId || !trade.ticker) continue;
-      const matchingLine = selectedLines.find((line) =>
-        line.ticker === trade.ticker && (line.week || profile.nextScheduledWeek || 'week1') === week
-      );
-      if (!matchingLine) continue;
-      const owners = profiles.filter((candidate) =>
-        candidate.season === profile.season &&
-        candidate.id !== profile.id &&
-        (candidate.selectedLines || []).some((line) =>
-          line.ticker === trade.ticker && (line.week || candidate.nextScheduledWeek || 'week1') === week
-        )
-      );
-      if (owners.length === 0) trades.push({ ...trade, seasonPieceId: profile.id, week, legacyPieceLink: true });
+      // Each Play Box contributor has its own trade row and seasonPieceId,
+      // even when several pieces fund the same grouped Kalshi order.
+      if (trade.seasonPieceId === profile.id) trades.push({ ...trade, week });
     }
   }
   return trades.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
