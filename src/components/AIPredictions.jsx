@@ -155,7 +155,13 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
       persistedDebugKeysRef.current.add(key);
       return true;
     });
-    if (fresh.length) await appendSystemLogs(root, fresh);
+    if (fresh.length) {
+      try { await appendSystemLogs(root, fresh); }
+      catch (error) {
+        fresh.forEach((entry) => persistedDebugKeysRef.current.delete(String(entry.time || '') + '|' + String(entry.message || '')));
+        throw error;
+      }
+    }
   }
 
   function finishScan(result) {
