@@ -6,6 +6,16 @@ import { listSeasonProfiles, readSeasonTrades, updateSeasonProfile, advanceSeaso
 const FILTERS = [{ id: 'active', label: 'Active' }, { id: 'all', label: 'All' }, { id: 'winners', label: 'Highest winners' }];
 const isLoss = (trade) => /^(lost|loss|settled_loss|settled-loss)$/i.test(String(trade.outcome || trade.status || '')) || Number(trade.earnings ?? trade.profit ?? 0) < 0;
 
+function formatLocalEventTime(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '';
+  return date.toLocaleString(undefined, {
+    weekday: 'short', month: 'short', day: 'numeric',
+    hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+  });
+}
+
 function EarningsGraph({ pieces }) {
   const width = Math.max(560, pieces.length * 150 + 100), height = 300;
   const left = 66, right = 24, top = 22, bottom = 72;
@@ -219,7 +229,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
       <div className="panel-heading"><div><h2>Next scheduled week</h2><p>Only records linked to their own season piece appear here.</p></div><CalendarDays size={18}/></div>
       {visiblePieces.filter((p) => p.activePlayer !== false).map((piece) => {
         const matches = piece.trades.filter((trade) => trade.week === (piece.nextScheduledWeek || 'week1'));
-        return <div className="game-day-schedule-piece" key={piece.id}><div><b>{piece.name}</b><small>{piece.nextScheduledWeek || 'week1'}</small></div>{matches.length ? matches.map((trade) => <div className="game-day-match" key={trade.id}><b>{trade.matchup}</b><span>{trade.market} · {trade.side} · {trade.status}</span></div>) : piece.selectedLines?.[0] ? <div className="game-day-match"><b>{piece.selectedLines[0].team || piece.selectedLines[0].event || piece.selectedLines[0].ticker}</b><span>{piece.selectedLines[0].league} · {piece.selectedLines[0].line} · {piece.selectedLines[0].side} · {piece.selectedLines[0].playBoxStatus === 'in-play-box' ? 'IN PLAY BOX' : piece.selectedLines[0].playBoxStatus === 'committed' || String(piece.selectionResolution?.status || '').toLowerCase() === 'committed' ? (piece.paperMode === true ? 'PAPER POSITION · AWAITING SETTLEMENT' : 'LIVE ORDER · AWAITING RESOLUTION') : 'SELECTED · NOT COMMITTED'}</span></div> : <span className="game-day-no-matches">No records assigned to this piece for this week yet.</span>}</div>;
+        return <div className="game-day-schedule-piece" key={piece.id}><div><b>{piece.name}</b><small>{piece.nextScheduledWeek || 'week1'}</small></div>{matches.length ? matches.map((trade) => <div className="game-day-match" key={trade.id}><b>{trade.matchup}</b><span>{[trade.market, trade.side, trade.status, formatLocalEventTime(trade.gameTime || trade.occurrenceTime || trade.eventTime)].filter(Boolean).join(' · ')}</span></div>) : piece.selectedLines?.[0] ? <div className="game-day-match"><b>{piece.selectedLines[0].team || piece.selectedLines[0].event || piece.selectedLines[0].ticker}</b><span>{[piece.selectedLines[0].league, piece.selectedLines[0].line, piece.selectedLines[0].side, formatLocalEventTime(piece.selectedLines[0].gameTime || piece.selectedLines[0].occurrenceTime || piece.selectedLines[0].eventTime), piece.selectedLines[0].playBoxStatus === 'in-play-box' ? 'IN PLAY BOX' : piece.selectedLines[0].playBoxStatus === 'committed' || String(piece.selectionResolution?.status || '').toLowerCase() === 'committed' ? (piece.paperMode === true ? 'PAPER POSITION · AWAITING SETTLEMENT' : 'LIVE ORDER · AWAITING RESOLUTION') : 'SELECTED · NOT COMMITTED'].filter(Boolean).join(' · ')}</span></div> : <span className="game-day-no-matches">No records assigned to this piece for this week yet.</span>}</div>;
       })}
       {!visiblePieces.some((p) => p.activePlayer !== false) && <div className="empty-state"><Users size={22}/><b>No active pieces in this view</b></div>}
     </section>
