@@ -45,19 +45,16 @@ function StatCard({ title, value, note, icon: Icon, tone = 'gold', trend }) {
 
 
 function hasCommittedSeasonPiece(profile, trades = []) {
-  const unresolvedTrade = trades.some((trade) => {
+  const pieceIsPaper = profile.paperMode === true;
+  return trades.some((trade) => {
+    // A paper commitment blocks this piece only in paper mode; a live
+    // commitment blocks it only in live mode.
+    if ((trade.paper === true) !== pieceIsPaper) return false;
     const status = String(trade.status || '').toLowerCase();
     const resolution = String(trade.resolutionStatus || '').toLowerCase();
-    return !['unfilled', 'cancelled', 'canceled'].includes(status) &&
+    return !['unfilled', 'cancelled', 'canceled', 'won', 'lost'].includes(status) &&
       !['resolved', 'not-applicable'].includes(resolution);
   });
-  const resolutionStatus = String(profile.selectionResolution?.status || '').toLowerCase();
-  // Any selected game makes this piece unavailable for another Dashboard bet,
-  // including automatic selections, staged Play Box items, and committed bets.
-  // Removing a staged item clears selectedLines, making the piece eligible again.
-  const hasSelectedGame = (profile.selectedLines || []).some((line) => Boolean(line.ticker));
-  return unresolvedTrade || hasSelectedGame ||
-    ['selected', 'in-play-box', 'committed'].includes(resolutionStatus);
 }
 
 function groupQualifiedReviewLadders(records) {
@@ -760,6 +757,13 @@ export default function App() {
 
   const handleAnalyzePiece = useCallback((profile) => handleStartWeek(profile, { analysisOnly: true }), [handleStartWeek]);
 
+  const handleRunActivePieceAnalysis = useCallback((profile) => {
+    if (!dataFolder?.handle || !profile) return;
+    setAutoPlayLock(false);
+    setScanRequest({ profileId: profile.id, requestId: 'analysis-only-' + profile.id + '-' + Date.now(), mode: 'analysis-only' });
+    setActive('AI Predictions');
+  }, [dataFolder]);
+
   const handleRunSingleLineAnalysis = useCallback(async (profile, record) => {
     if (!profile || !record || !dataFolder?.handle) return;
     setAutoPlayLock(false);
@@ -788,15 +792,8 @@ export default function App() {
             profile = await updateSeasonProfile(root, profile.id, { autoAttempts: 0, autoTimeoutUntil: null });
           }
           if (queue.some((item) => item.profileId === profile.id)) continue;
-          const week = profile.nextScheduledWeek || 'week1';
           const trades = await readSeasonTrades(root, profile);
-          const committed = trades.some((trade) => trade.week === week &&
-            !/^(unfilled|cancelled|canceled)$/i.test(String(trade.status || '')) &&
-            !/^(resolved|not-applicable)$/i.test(String(trade.resolutionStatus || '')));
-          const lineStatus = String(profile.selectedLines?.[0]?.playBoxStatus || '').toLowerCase();
-          const resolutionStatus = String(profile.selectionResolution?.status || '').toLowerCase();
-          const hasSelectedGame = (profile.selectedLines || []).some((line) => Boolean(line.ticker));
-          if (committed || hasSelectedGame || ['selected', 'committed', 'in-play-box'].includes(lineStatus) || ['selected', 'committed', 'in-play-box'].includes(resolutionStatus)) continue;
+          if (hasCommittedSeasonPiece(profile, trades)) continue;
           candidates.push(profile);
         }
         if (candidates.length) {
@@ -854,7 +851,7 @@ export default function App() {
           <LiveMarketScanner dataFolder={dataFolder} onActivity={handleActivity} onNavigate={setActive} />
         )}
         {active === 'AI Predictions' && (
-          <AIPredictions dataFolder={dataFolder} onActivity={handleActivity} scanRequest={scanRequest} onQueueSelection={handleAddToPlayBox} onScanResolved={handleScanResolved} autoPlayActive={autoPlayLock} />
+          <AIPredictions dataFolder={dataFolder} onActivity={handleActivity} scanRequest={scanRequest} onQueueSelection={handleAddToPlayBox} onScanResolved={handleScanResolved} onAnalyzePiece={handleRunActivePieceAnalysis} autoPlayActive={autoPlayLock} />
         )}
         {active === 'Prediction History' && (
           <PredictionHistory dataFolder={dataFolder} refreshKey={refreshKey} />
