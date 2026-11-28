@@ -327,7 +327,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
       return () => { cancelled = true; };
     }
     async function run() {
-      setBusy(true); setError(''); setProgress('Resolving league statistics and MLB weather…');
+      setBusy(true); setError(''); setFinalProbabilities({}); setProgress('Resolving league statistics and MLB weather…');
       setBatchStatus({ phase: 'stats-internet', message: 'Checking saved team statistics, then retrieving any missing data from ESPN.', batch: 0, total: 0, ladders: 0, lines: 0 });
       setStatsResolved(false);
       updateDebugEntries([{ time: new Date().toLocaleTimeString(), message: 'Refresh started · ' + predictions.length + ' prediction entries · ' + new Date().toISOString() }]);
@@ -729,7 +729,9 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           verdict = 'REVIEW';
         }
         const sideProbability = candidate.side === 'YES' ? finalProbability : 1 - finalProbability;
-        setFinalProbabilities((old) => ({ ...old, [candidate.predictionKey]: { probabilityYes: finalProbability, baselineProbabilityYes: Number(baseline?.prediction?.probabilityYes), motivationAdjustmentPoints: Number(review?.interrogation?.motivationAdjustmentPoints) || 0, startingQbAvailable: review?.interrogation?.startingQbAvailable ?? null, startingQbRationale: review?.interrogation?.startingQbRationale || '' } }));
+        if (review?.audit?.baseProbabilityYes != null || review?.interrogation?.baseProbabilityYes != null) {
+          setFinalProbabilities((old) => ({ ...old, [candidate.predictionKey]: { probabilityYes: finalProbability, baselineProbabilityYes: Number(baseline?.prediction?.probabilityYes), motivationAdjustmentPoints: Number(review?.interrogation?.motivationAdjustmentPoints) || 0, startingQbAvailable: review?.interrogation?.startingQbAvailable ?? null, startingQbRationale: review?.interrogation?.startingQbRationale || '' } }));
+        }
         const finalProbabilityFloor = String(candidate.league).toUpperCase() === 'MLB' ? 0.90 : gate.probability;
         if (verdict === 'KEEP' && sideProbability < finalProbabilityFloor) {
           verdict = 'REJECT';
