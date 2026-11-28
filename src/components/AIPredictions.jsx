@@ -126,6 +126,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
   const [season, setSeason] = useState(dataFolder?.season || 1);
   const [week, setWeek] = useState('week1');
   const [analyses, setAnalyses] = useState({});
+  const [finalProbabilities, setFinalProbabilities] = useState({});
   const [statsByKey, setStatsByKey] = useState({});
   const [statsResolved, setStatsResolved] = useState(false);
   const [analysisErrors, setAnalysisErrors] = useState({});
@@ -726,6 +727,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           verdict = 'REVIEW';
         }
         const sideProbability = candidate.side === 'YES' ? finalProbability : 1 - finalProbability;
+        setFinalProbabilities((old) => ({ ...old, [candidate.predictionKey]: { probabilityYes: finalProbability, baselineProbabilityYes: Number(baseline?.prediction?.probabilityYes), motivationAdjustmentPoints: Number(review?.interrogation?.motivationAdjustmentPoints) || 0, startingQbAvailable: review?.interrogation?.startingQbAvailable ?? null, startingQbRationale: review?.interrogation?.startingQbRationale || '' } }));
         const finalProbabilityFloor = String(candidate.league).toUpperCase() === 'MLB' ? 0.90 : gate.probability;
         if (verdict === 'KEEP' && sideProbability < finalProbabilityFloor) {
           verdict = 'REJECT';
@@ -773,7 +775,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           ? 'scoreboard=' + (scoreboard.source || 'verified') + '/' + (scoreboard.status || 'UNKNOWN') + ' · event=' + (scoreboard.event?.eventId || scoreboard.eventId || 'identified')
           : 'scoreboard=UNVERIFIED · ' + (scoreboard.reason || reviewError || 'no event verification details');
         const reviewDetails = [...(interrogation.risks || []), ...(interrogation.missingData || []), interrogation.startingQbRationale, reviewError].filter(Boolean).join('; ');
-        updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FINAL INTERROGATION' + (review?.cacheHit ? ' · LADDER CACHE HIT (7m)' : '') + ' · ' + candidate.team + ' · ' + candidate.side + ' ' + candidate.line + ' · verdict=' + verdict + ' · side probability=' + (sideProbability * 100).toFixed(1) + '% · payout=' + Number(candidate.payoutMultiple || 0).toFixed(2) + 'x · ask=' + (Number(candidate.ask) * 100).toFixed(1) + '¢ · motivation=' + (motivationPoints > 0 ? '+' : '') + motivationPoints + 'pp (' + motivationText + ') · opponent=' + opponentPercentile + ' percentile · ' + scoreboardText + ' · ' + (interrogation.closingTimeAssessment || 'pregame checked') + (reviewDetails ? ' · review details=' + reviewDetails : '') }]);
+        updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FINAL INTERROGATION' + (review?.cacheHit ? ' · LADDER CACHE HIT (7m)' : '') + ' · ' + candidate.team + ' · ' + candidate.side + ' ' + candidate.line + ' · verdict=' + verdict + ' · baseline side probability=' + (Number(candidate.probability) * 100).toFixed(1) + '% · final side probability=' + (sideProbability * 100).toFixed(1) + '% · payout=' + Number(candidate.payoutMultiple || 0).toFixed(2) + 'x · ask=' + (Number(candidate.ask) * 100).toFixed(1) + '¢ · motivation=' + (motivationPoints > 0 ? '+' : '') + motivationPoints + 'pp (' + motivationText + ') · opponent=' + opponentPercentile + ' percentile · ' + scoreboardText + ' · ' + (interrogation.closingTimeAssessment || 'pregame checked') + (reviewDetails ? ' · review details=' + reviewDetails : '') }]);
       }
       if (interrogatedCandidates.length) onActivity?.('CANDIDATES_INTERROGATED', interrogatedCandidates.length + ' qualified candidates saved to Records and Prediction History for ' + seasonProfile.name);
       const rankedCandidates = interrogatedCandidates.filter((item) => item.finalVerdict === 'KEEP').sort((a, b) => {
@@ -913,7 +915,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
         <div style={{display:'grid',gridTemplateColumns:'minmax(240px, 42%) minmax(0, 1fr)',gap:14,alignItems:'stretch',overflow:'visible',marginBottom:16}}>
           <div className="piece-instruction-box" style={{width:'100%',minWidth:0,maxWidth:'100%',boxSizing:'border-box',overflow:'visible'}}>
             <label htmlFor="active-season-piece">Active season piece</label>
-            <select id="active-season-piece" value={selectedPieceId} onChange={(e) => { const id = e.target.value; const profile = seasonProfiles.find((item) => item.id === id); setSelectedPieceId(id); if (profile) { setSeasonProfile(profile); setSeason(profile.season); setPiecePrompt(profile.piecePrompt || profile.pieceMessages?.filter((item) => item.role === 'user').slice(-1)[0]?.content || ''); setStatsByKey({}); setStatsResolved(false); setAnalyses({}); setAnalysisErrors({}); setAutoRetryCount(0); handledScanRef.current = null; setBatchStatus({ phase: 'cache-read', message: 'Loading this piece and restoring its saved model analysis from metadata.', batch: 0, total: 0, ladders: 0, lines: 0 }); setProgress('Restoring saved metadata for ' + profile.name); } }}>{seasonProfiles.filter((profile) => profile.activePlayer !== false).map((profile) => <option key={profile.id} value={profile.id}>{profile.name} · {profile.selectionStrategy || "standard"}</option>)}</select>
+            <select id="active-season-piece" value={selectedPieceId} onChange={(e) => { const id = e.target.value; const profile = seasonProfiles.find((item) => item.id === id); setSelectedPieceId(id); if (profile) { setSeasonProfile(profile); setSeason(profile.season); setPiecePrompt(profile.piecePrompt || profile.pieceMessages?.filter((item) => item.role === 'user').slice(-1)[0]?.content || ''); setStatsByKey({}); setStatsResolved(false); setAnalyses({}); setAnalysisErrors({}); setAutoRetryCount(0); setFinalProbabilities({}); handledScanRef.current = null; setBatchStatus({ phase: 'cache-read', message: 'Loading this piece and restoring its saved model analysis from metadata.', batch: 0, total: 0, ladders: 0, lines: 0 }); setProgress('Restoring saved metadata for ' + profile.name); } }}>{seasonProfiles.filter((profile) => profile.activePlayer !== false).map((profile) => <option key={profile.id} value={profile.id}>{profile.name} · {profile.selectionStrategy || "standard"}</option>)}</select>
             <div className="piece-instruction-current"><b>Saved piece instruction</b><span>{piecePrompt || 'No instruction saved. Open the piece avatar on Dashboard or Game Day to send it a message.'}</span></div>
           </div>
           <div className="notice" role="status" aria-live="polite" style={{display:'block',minWidth:0,minHeight:138,boxSizing:'border-box',overflow:'visible',position:'relative'}}>
@@ -934,7 +936,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
             <thead><tr><th>GAME START</th><th>LEAGUE</th><th>TEAM / EVENT</th><th>LINE</th><th>SIDE</th><th>ASK</th><th>MODEL PROB.</th><th>EDGE</th><th>PAYOUT</th><th>AI</th><th>ACTION</th></tr></thead>
             <tbody>{predictions.map((p) => {
               const idx = idxFor(p), chosen = p.lines[idx], side = sideFor(p);
-              const analysis = analyses[chosen?.ticker], probability = probabilityFor(analysis, side), ask = askFor(chosen, side);
+              const analysis = analyses[chosen?.ticker], baseProbability = probabilityFor(analysis, side), finalReview = finalProbabilities[p.key], probability = finalReview ? (side === 'YES' ? finalReview.probabilityYes : 1 - finalReview.probabilityYes) : baseProbability, ask = askFor(chosen, side);
               const edge = probability == null || ask == null ? null : probability - ask;
               const payout = ask > 0 ? 1 / ask : null;
               const already = trades.some((t) => t.ticker === chosen?.ticker && t.side === side);
@@ -963,7 +965,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
                 </td>
                 <td><select value={side} onChange={(e)=>setSide(p,e.target.value)} aria-label={p.team + ' position side'}>{leagueFor(p) === 'MLB' ? <option value="NO">NO</option> : <><option value="YES">YES</option><option value="NO">NO</option></>}</select></td>
                 <td>{cents(ask)}</td>
-                <td><b className="prob">{probability == null ? '—' : Math.round(probability*100) + '%'}</b><small style={{display:'block'}}>{probability == null ? 'Awaiting analysis' : 'Model probability'}</small>{analysis?.reassessment && <small>Original {Math.round((side === 'NO' ? 1 - analysis.reassessment.baselineProbabilityYes : analysis.reassessment.baselineProbabilityYes) * 100)}% → reassessed {Math.round(probability * 100)}%</small>}</td>
+                <td><b className="prob">{probability == null ? '—' : Math.round(probability*100) + '%'}</b><small style={{display:'block'}}>{probability == null ? 'Awaiting analysis' : finalReview ? 'Final reviewed probability' : 'Model probability'}</small>{finalReview && baseProbability != null && Math.abs(probability - baseProbability) > 0.0001 && <small>Baseline {Math.round(baseProbability*100)}% → final {Math.round(probability*100)}%</small>}{analysis?.reassessment && <small>Original {Math.round((side === 'NO' ? 1 - analysis.reassessment.baselineProbabilityYes : analysis.reassessment.baselineProbabilityYes) * 100)}% → reassessed {Math.round(probability * 100)}%</small>}</td>
                 <td>{edge == null ? '—' : (edge >= 0 ? '+' : '') + Math.round(edge*100) + '¢'}</td>
                 <td><b className="prob">{payout ? payout.toFixed(2) + '×' : '—'}</b></td>
                 <td>{analysis ? <span className="status-pill strat-cliff">Ready</span> : <span className="status-pill">Pending</span>}</td>
