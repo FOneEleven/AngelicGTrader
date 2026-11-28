@@ -365,7 +365,7 @@ async function fetchStartingQbContext(event, selectedTeam, opponentTeam) {
     return names.some((name) => namesMatch(name, selectedTeam));
   }) || null;
   const selectedTeamQuarterbacksOut = (selectedTeamReport?.injuries || []).filter((item) =>
-    /(^QB$|quarterback)/i.test(String(item.position)) && /out|injured reserve|ir|inactive/i.test(String(item.status))
+    /(^QB$|quarterback)/i.test(String(item.position)) && /(^out$|injured reserve|^ir$|inactive)/i.test(String(item.status))
   );
   return {
     source: 'ESPN game summary + league-wide injury report',
