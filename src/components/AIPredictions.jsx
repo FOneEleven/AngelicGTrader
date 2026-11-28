@@ -640,7 +640,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
             const payoutFloor = isBaseball ? null : gate.payout;
             const probabilityText = probability == null ? 'n/a' : (probability * 100).toFixed(1) + '%';
             const payoutText = payout == null ? 'n/a' : payout.toFixed(2) + 'x';
-            const floorsText = 'probability floor=' + (probabilityFloor * 100).toFixed(1) + '% · payout floor=' + (payoutFloor == null ? 'N/A (MLB)' : '>' + payoutFloor.toFixed(2) + 'x');
+            const floorsText = 'probability floor=' + (probabilityFloor * 100).toFixed(1) + '% · payout floor=' + (payoutFloor == null ? 'N/A (MLB)' : '≥' + payoutFloor.toFixed(2) + 'x');
             if (!analysis?.prediction) {
               updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'LINE CHECK · ' + p.team + ' · ' + pass.side + ' ' + line.line + ' · probability=n/a · payout=' + payoutText + ' · ' + floorsText + ' · result=analysis unavailable; continuing.' }]);
               continue;
