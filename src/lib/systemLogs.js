@@ -36,7 +36,7 @@ export function appendSystemLogs(root, entries) {
       message: String(entry.message || ''),
     }));
     const writer = await file.createWritable();
-    await writer.write(JSON.stringify([...existing, ...added].slice(-MAX_LOGS), null, 2) + '\\n');
+    await writer.write(JSON.stringify([...existing, ...added].slice(-MAX_LOGS), null, 2));
     await writer.close();
     return added;
   };
