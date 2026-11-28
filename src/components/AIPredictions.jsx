@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BrainCircuit, ExternalLink, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
 import { readCache } from '../lib/marketCache';
-import { readSettings, appendTrade, readTrades, readAIPredictionSelections, deleteTrade, latestSeason, listSeasonProfiles, updateSeasonProfile, readSeasonTrades, confirmedWalletReturns, appendQualifiedCandidate, updateQualifiedCandidate } from '../lib/dataModel';
+import { readSettings, appendTrade, readTrades, readAIPredictionSelections, deleteTrade, latestSeason, listSeasonProfiles, updateSeasonProfile, readSeasonTrades, confirmedWalletReturns, appendQualifiedCandidate, updateQualifiedCandidate, readDashboardRecords } from '../lib/dataModel';
 import { computePredictions } from '../lib/predictions';
 import { fetchTeamStatistics } from '../lib/sportsStats';
 import { fetchMLBTeamStatistics } from '../lib/mlbStats';
@@ -604,7 +604,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
             finalVerdict: verdict, finalProbabilityYes: finalProbability,
             finalSideProbability, finalEdge: finalSideProbability - ask,
             finalInterrogation: review, finalInterrogatedAt: analyzedAt,
-            singleLineAnalyzedAt: analyzedAt, analysisBlocked: verdict !== 'KEEP',
+            singleLineAnalyzedAt: analyzedAt, analysisBlocked: false,
             status: 'qualified-' + String(verdict).toLowerCase(),
             modelProbability: probability, marketProbability: ask, edge: probability - ask,
             price: Math.round(ask * 100),
