@@ -44,17 +44,20 @@ function StatCard({ title, value, note, icon: Icon, tone = 'gold', trend }) {
 }
 
 
+function isCommittedPlayBoxTrade(trade) {
+  const status = String(trade.status || '').toLowerCase();
+  const resolution = String(trade.resolutionStatus || '').toLowerCase();
+  const isPlayBoxCommit = trade.source === 'play-box' || Boolean(trade.playBoxItemId) || Boolean(trade.orderGroupId);
+  return isPlayBoxCommit &&
+    !['unfilled', 'cancelled', 'canceled', 'won', 'lost', 'closed'].includes(status) &&
+    !['resolved', 'not-applicable'].includes(resolution);
+}
+
 function hasCommittedSeasonPiece(profile, trades = []) {
   const pieceIsPaper = profile.paperMode === true;
-  return trades.some((trade) => {
-    // A paper commitment blocks this piece only in paper mode; a live
-    // commitment blocks it only in live mode.
-    if ((trade.paper === true) !== pieceIsPaper) return false;
-    const status = String(trade.status || '').toLowerCase();
-    const resolution = String(trade.resolutionStatus || '').toLowerCase();
-    return !['unfilled', 'cancelled', 'canceled', 'won', 'lost'].includes(status) &&
-      !['resolved', 'not-applicable'].includes(resolution);
-  });
+  return trades.some((trade) =>
+    (trade.paper === true) === pieceIsPaper && isCommittedPlayBoxTrade(trade)
+  );
 }
 
 function groupQualifiedReviewLadders(records) {
@@ -89,10 +92,10 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
   const [selectedPieceByRecord, setSelectedPieceByRecord] = useState({});
   const [placingRecordId, setPlacingRecordId] = useState('');
   const [recordActionMessage, setRecordActionMessage] = useState({});
-  const [placedRecordIds, setPlacedRecordIds] = useState([]);
+  const [committedLines, setCommittedLines] = useState([]);
   useEffect(() => {
     const root = dataFolder?.handle;
-    if (!root) { setRecords([]); setSeasonProfiles([]); setPlacedRecordIds([]); setPieceCommitments({}); return; }
+    if (!root) { setRecords([]); setSeasonProfiles([]); setCommittedLines([]); setPieceCommitments({}); return; }
     let cancelled = false;
     (async () => {
       const all = await readDashboardRecords(root);
@@ -122,16 +125,23 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
         const committed = hasCommittedSeasonPiece(profile, trades);
         const confirmedReturns = trades.reduce((sum, trade) => sum + (trade.walletReturnConfirmed === true ? (Number(trade.walletReturnedAmount) || 0) : 0), 0);
         const currentWorth = confirmedWalletReturns(trades);
-        return { id: profile.id, profile, earnings: currentWorth, committed };
+        return {
+          id: profile.id, profile, earnings: currentWorth, committed,
+          committedTrades: trades.filter(isCommittedPlayBoxTrade).map((trade) => ({
+            id: trade.id, profileId: profile.id, paper: trade.paper === true,
+            ticker: trade.ticker, side: String(trade.side || '').toUpperCase(),
+            sourceRecordId: trade.sourceRecordId || null,
+          })),
+        };
       }));
       const currentProfiles = pieceEntries.map((entry) => entry.profile);
       if (!cancelled) {
         setSeasonProfiles(currentProfiles.filter((profile) => profile.activePlayer !== false && String(profile.status || 'active').toLowerCase() === 'active'));
         setPieceEarnings(Object.fromEntries(pieceEntries.map((entry) => [entry.id, entry.earnings])));
         setPieceCommitments(Object.fromEntries(pieceEntries.map((entry) => [entry.id, entry.committed])));
+        setCommittedLines(pieceEntries.flatMap((entry) => entry.committedTrades));
       }
       if (!cancelled) {
-        setPlacedRecordIds(all.filter((item) => item.sourceRecordId).map((item) => item.sourceRecordId));
         setRecords(all.filter((item) => !['dashboard-record', 'play-box'].includes(item.source)).map((item) => {
           const analyzedAt = Date.parse(item.singleLineAnalyzedAt || item.finalInterrogatedAt || item.timestamp || '');
           const stale = item.isQualifiedCandidate === true && (!Number.isFinite(analyzedAt) || Date.now() - analyzedAt >= 10 * 60 * 1000);
@@ -199,14 +209,25 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
   const renderRecordRow = (r) => {
     const price = Number(r.price);
     const payout = price > 0 ? (100 / price).toFixed(2) + 'x' : '—';
-    const eligiblePieces = seasonProfiles.filter((p) => p.activePlayer !== false && String(p.status || 'active').toLowerCase() === 'active' && Number(p.originalAllocation ?? p.initialBalance ?? p.balance ?? p.quotaValue) > 0 && pieceCommitments[p.id] !== true && !playBox.some((item) => item.profileId === p.id));
+    const eligiblePieces = seasonProfiles.filter((p) =>
+      p.activePlayer !== false &&
+      String(p.status || 'active').toLowerCase() === 'active' &&
+      (p.paperMode === true) === paperMode &&
+      Number(p.originalAllocation ?? p.initialBalance ?? p.balance ?? p.quotaValue) > 0 &&
+      pieceCommitments[p.id] !== true &&
+      !playBox.some((item) => item.profileId === p.id)
+    );
     const selectedId = selectedPieceByRecord[r.id] || '';
     const selectedPiece = eligiblePieces.find((p) => p.id === selectedId);
     const committed = selectedPiece ? pieceCommitments[selectedPiece.id] === true : false;
-    const alreadyPlaced = !!r.placedTradeId || placedRecordIds.includes(r.id);
+    const alreadyCommittedInMode = committedLines.some((trade) =>
+      trade.paper === paperMode &&
+      trade.ticker === r.ticker &&
+      trade.side === String(r.side || '').toUpperCase()
+    );
     const queuedForPiece = playBox.some((item) => item.profileId === selectedId && item.sourceRecordId === r.id);
     const reviewAllowsQueue = !r.isQualifiedCandidate || !r.analysisBlocked;
-    const canQueueSelection = !!selectedPiece && reviewAllowsQueue && !committed && !alreadyPlaced && !!r.ticker && price > 0 && price < 100 && (selectedPiece.paperMode === true || kalshiConnected);
+    const canQueueSelection = !!selectedPiece && reviewAllowsQueue && !committed && !alreadyCommittedInMode && !queuedForPiece && !!r.ticker && price > 0 && price < 100 && (selectedPiece.paperMode === true || kalshiConnected);
     const modelProbability = r.finalSideProbability != null
       ? Number(r.finalSideProbability) * 100
       : r.modelProbability != null ? Number(r.modelProbability) * 100 : Number(r.probability);
@@ -223,12 +244,12 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
           <option value="">Select piece</option>
           {eligiblePieces.map((p) => <option key={p.id} value={p.id}>{p.name + ' · ' + (p.paperMode ? 'Paper' : 'Live') + ' · ' + String.fromCharCode(36) + Number(p.originalAllocation ?? p.initialBalance ?? p.balance ?? p.quotaValue).toFixed(2)}</option>)}
         </select>
-        <button className="secondary-btn" disabled={!selectedPiece || placingRecordId === r.id || alreadyPlaced || queuedForPiece || !canQueueSelection} onClick={() => placeDashboardRecord(r)}>{placingRecordId === r.id ? 'Adding…' : queuedForPiece ? 'In Play Box' : r.isQualifiedCandidate && !reviewAllowsQueue ? 'Review only' : selectedPiece ? 'Add to Play Box' : 'Select piece'}</button>
+        <button className="secondary-btn" disabled={!selectedPiece || placingRecordId === r.id || alreadyCommittedInMode || queuedForPiece || !canQueueSelection} onClick={() => placeDashboardRecord(r)}>{placingRecordId === r.id ? 'Adding…' : queuedForPiece ? 'In Play Box' : r.isQualifiedCandidate && !reviewAllowsQueue ? 'Review only' : selectedPiece ? 'Add to Play Box' : 'Select piece'}</button>
         {r.isQualifiedCandidate && !reviewAllowsQueue && <button className="secondary-btn" disabled={!(selectedPiece || seasonProfiles.find((p) => p.activePlayer !== false)) || placingRecordId === r.id} onClick={() => onRunSingleLineAnalysis?.(selectedPiece || seasonProfiles.find((p) => p.activePlayer !== false), r)}>Run single-line analysis</button>}
         {recordActionMessage[r.id] && <small className="record-action-message">{recordActionMessage[r.id]}</small>}
         {committed && <small className="record-action-message">Piece already committed this week.</small>}
         {queuedForPiece && <small className="record-action-message">This piece is in the Play Box.</small>}
-        {alreadyPlaced && <small className="record-action-message">Already committed.</small>}
+        {alreadyCommittedInMode && <small className="record-action-message">Already committed · {paperMode ? 'Paper' : 'Live'}.</small>}
       </div></td>
       <td><button className="danger-text-btn" onClick={async () => { await deleteTrade(dataFolder.handle, r.id); setRecords((old) => old.filter((item) => item.id !== r.id)); onActivity?.('RECORD_REMOVED', 'Record removed · ' + (r.market || r.matchup)); }}>Remove</button></td>
     </tr>;
@@ -549,6 +570,8 @@ export default function App() {
     if (dataFolder?.handle) {
       try { await writeSettings(dataFolder.handle, { paperMode: next }); } catch {}
     }
+    // Reload Dashboard records and piece commitments for the newly selected mode.
+    setRefreshKey((value) => value + 1);
   }, [dataFolder, kalshiAccount]);
 
   const handleActivity = useCallback(() => {
