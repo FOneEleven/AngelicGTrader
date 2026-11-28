@@ -62,7 +62,8 @@ export async function finalInterrogateCandidate({ candidate, market, teamStats, 
       audit: review.audit ? { ...review.audit, baseProbabilityYes, finalProbabilityYes: probabilityYes, yesProbabilityAdjustmentPoints: yesAdjustment, sideMotivationAdjustmentPoints: displayedAdjustment } : review.audit,
     };
   };
-  if (root) {
+  const isNfl = String(market.league || candidate.league || '').toUpperCase() === 'NFL';
+  if (root && !isNfl) {
     const cached = await getCachedFinalInterrogation(root, cacheInput).catch(() => null);
     if (cached?.verdict === 'KEEP') return { ...applyCandidatePerspective(cached), cacheHit: true };
   }
