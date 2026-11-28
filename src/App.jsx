@@ -125,11 +125,25 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
           await archiveInactivePiece(root, profile, trades, reason);
         }
         const currentWeek = profile.nextScheduledWeek || 'week1';
-        const placedTrade = trades.find((trade) => trade.week === currentWeek && trade.sourceRecordId);
+        const existingSelection = profile.selectedLines?.[0] || null;
+        const placedTrade = trades.find((trade) => {
+          if (trade.week !== currentWeek) return false;
+          const tradeStatus = String(trade.status || '').toLowerCase();
+          if (['unfilled', 'cancelled', 'canceled'].includes(tradeStatus)) return false;
+          return Boolean(trade.sourceRecordId) ||
+            Boolean(existingSelection?.placedTradeId && trade.id === existingSelection.placedTradeId) ||
+            Boolean(existingSelection?.ticker && trade.ticker === existingSelection.ticker);
+        });
         let savedProfile = profile;
-        // Repair older Dashboard placements that created the trade but did not
-        // also persist the selected game on the shared season-piece profile.
-        if (placedTrade && (profile.selectedLines?.[0]?.ticker !== placedTrade.ticker || profile.selectedLines?.[0]?.sourceRecordId !== placedTrade.sourceRecordId)) {
+        // Repair legacy Dashboard placements whose trade row was not linked by
+        // seasonPieceId and whose profile never received the commit markers.
+        if (placedTrade && (
+          profile.selectedLines?.[0]?.ticker !== placedTrade.ticker ||
+          profile.selectedLines?.[0]?.sourceRecordId !== placedTrade.sourceRecordId ||
+          profile.selectedLines?.[0]?.placedTradeId !== placedTrade.id ||
+          profile.selectedLines?.[0]?.playBoxStatus !== 'committed' ||
+          String(profile.selectionResolution?.status || '').toLowerCase() !== 'committed'
+        )) {
           const selectedTeam = String(placedTrade.market || '').replace(/\s+over\s+.*$/i, '').trim();
           const selectedLeague = String(placedTrade.ticker || '').match(/^KX([A-Z]+)TEAMTOTAL-/i)?.[1] || '';
           savedProfile = await updateSeasonProfile(root, profile.id, {
