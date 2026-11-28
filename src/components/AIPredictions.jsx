@@ -584,8 +584,12 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
             root,
           });
           let verdict = review.verdict || 'REVIEW';
-          const finalProbability = Number(review?.interrogation?.probabilityYes);
-          if (!Number.isFinite(finalProbability) || finalProbability < 0 || finalProbability > 1) verdict = 'REVIEW';
+          let finalProbability = Number(review?.interrogation?.probabilityYes);
+          if (!Number.isFinite(finalProbability) || finalProbability < 0 || finalProbability > 1) {
+            finalProbability = Number(revised?.prediction?.probabilityYes);
+            if (!Number.isFinite(finalProbability) || finalProbability < 0 || finalProbability > 1) throw new Error('Final review did not return a valid probability.');
+            verdict = 'REVIEW';
+          }
           const finalSideProbability = side === 'YES' ? finalProbability : 1 - finalProbability;
           const confirmedReturns = confirmedWalletReturns(await readSeasonTrades(root, seasonProfile));
           const condition = activeWorthCondition(seasonProfile, confirmedReturns);
@@ -891,7 +895,11 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           reviewCandidates: interrogatedCandidates.filter((item) => item.finalVerdict === 'REVIEW').length,
           message: 'Analysis and final interrogation completed. Automatic game selection was intentionally skipped.',
         };
-        const updatedProfile = await updateSeasonProfile(root, seasonProfile.id, { selectionList: interrogatedCandidates, selectionResolution });
+        const preserveCommitment = String(seasonProfile.selectionResolution?.status || '').toLowerCase() === 'committed' || String(seasonProfile.selectedLines?.[0]?.playBoxStatus || '').toLowerCase() === 'committed';
+        const updatedProfile = await updateSeasonProfile(root, seasonProfile.id, {
+          selectionList: interrogatedCandidates,
+          selectionResolution: preserveCommitment ? seasonProfile.selectionResolution : selectionResolution,
+        });
         setSeasonProfile(updatedProfile);
         setProgress('Analysis complete · no game selected or queued.');
         setBatchStatus({ phase: 'complete', message: 'All available games were analyzed and records refreshed. No selection was made.', batch: interrogationIndex, total: uniqueQualifiedCandidates.length, ladders: uniqueQualifiedCandidates.length, lines: scannedLines });
