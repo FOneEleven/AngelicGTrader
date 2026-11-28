@@ -67,7 +67,7 @@ function groupQualifiedReviewLadders(records) {
   })).sort((a, b) => Date.parse(b.lines[0]?.timestamp || '') - Date.parse(a.lines[0]?.timestamp || ''));
 }
 
-function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, paperMode, onNavigate, onActivity, onStartWeek, playBox = [], onAddToPlayBox, onRemoveFromPlayBox, onCommitPlayBox, committingPlayBox, kalshiConnected = false }) {
+function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, paperMode, onNavigate, onActivity, onStartWeek, onAnalyzePiece, onRunSingleLineAnalysis, playBox = [], onAddToPlayBox, onRemoveFromPlayBox, onCommitPlayBox, committingPlayBox, kalshiConnected = false }) {
   const [records, setRecords] = useState([]);
   const [seasonProfiles, setSeasonProfiles] = useState([]);
   const [pieceEarnings, setPieceEarnings] = useState({});
@@ -137,11 +137,25 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       }
       if (!cancelled) {
         setPlacedRecordIds(all.filter((item) => item.sourceRecordId).map((item) => item.sourceRecordId));
-        setRecords(all.filter((item) => !['dashboard-record', 'play-box'].includes(item.source)));
+        setRecords(all.filter((item) => !['dashboard-record', 'play-box'].includes(item.source)).map((item) => {
+          const analyzedAt = Date.parse(item.singleLineAnalyzedAt || item.finalInterrogatedAt || item.timestamp || '');
+          const stale = item.isQualifiedCandidate === true && (!Number.isFinite(analyzedAt) || Date.now() - analyzedAt >= 10 * 60 * 1000);
+          return { ...item, analysisBlocked: stale || (item.isQualifiedCandidate === true && String(item.finalVerdict || 'REVIEW').toUpperCase() === 'REVIEW') };
+        }));
       }
     })().catch(() => { if (!cancelled) setRecords([]); });
     return () => { cancelled = true; };
   }, [dataFolder, refreshKey]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setRecords((old) => old.map((item) => {
+      if (!item.isQualifiedCandidate) return item;
+      const analyzedAt = Date.parse(item.singleLineAnalyzedAt || item.finalInterrogatedAt || item.timestamp || '');
+      const stale = !Number.isFinite(analyzedAt) || Date.now() - analyzedAt >= 10 * 60 * 1000;
+      return { ...item, analysisBlocked: stale || String(item.finalVerdict || 'REVIEW').toUpperCase() === 'REVIEW' };
+    })), 15000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   async function updateDashboardPiece(profile, patch) {
     try {
@@ -153,7 +167,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
   async function startDashboardWeek(profile) { onStartWeek?.(profile); }
   async function placeDashboardRecord(record) {
     const profile = seasonProfiles.find((item) => item.id === selectedPieceByRecord[record.id]);
-    if (record.isQualifiedCandidate && String(record.finalVerdict || '').toUpperCase() !== 'KEEP') { setRecordActionMessage((old) => ({ ...old, [record.id]: 'Review status is ' + String(record.finalVerdict || 'PENDING') + '; only KEEP candidates can enter the Play Box.' })); return; }
+    if (record.isQualifiedCandidate && (record.analysisBlocked || String(record.finalVerdict || '').toUpperCase() !== 'KEEP')) { setRecordActionMessage((old) => ({ ...old, [record.id]: 'This record is blocked until a fresh single-line analysis returns KEEP.' })); return; }
     if (!profile) { setRecordActionMessage((old) => ({ ...old, [record.id]: 'Select a season piece first.' })); return; }
     if (profile.paperMode !== true && !kalshiConnected) { setRecordActionMessage((old) => ({ ...old, [record.id]: 'Connect Kalshi before queuing a live order.' })); return; }
     if (profile.activePlayer === false || String(profile.status || 'active').toLowerCase() !== 'active') {
@@ -196,7 +210,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     const committed = selectedPiece ? pieceCommitments[selectedPiece.id] === true : false;
     const alreadyPlaced = !!r.placedTradeId || placedRecordIds.includes(r.id);
     const queuedForPiece = playBox.some((item) => item.profileId === selectedId && item.sourceRecordId === r.id);
-    const reviewAllowsQueue = !r.isQualifiedCandidate || String(r.finalVerdict || '').toUpperCase() === 'KEEP';
+    const reviewAllowsQueue = !r.isQualifiedCandidate || (!r.analysisBlocked && String(r.finalVerdict || '').toUpperCase() === 'KEEP');
     const canQueueSelection = !!selectedPiece && reviewAllowsQueue && !committed && !alreadyPlaced && !!r.ticker && price > 0 && price < 100 && (selectedPiece.paperMode === true || kalshiConnected);
     const modelProbability = r.finalSideProbability != null
       ? Number(r.finalSideProbability) * 100
@@ -215,6 +229,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
           {eligiblePieces.map((p) => <option key={p.id} value={p.id}>{p.name + ' · ' + (p.paperMode ? 'Paper' : 'Live') + ' · ' + String.fromCharCode(36) + Number(p.originalAllocation ?? p.initialBalance ?? p.balance ?? p.quotaValue).toFixed(2)}</option>)}
         </select>
         <button className="secondary-btn" disabled={!selectedPiece || placingRecordId === r.id || alreadyPlaced || queuedForPiece || !canQueueSelection} onClick={() => placeDashboardRecord(r)}>{placingRecordId === r.id ? 'Adding…' : queuedForPiece ? 'In Play Box' : r.isQualifiedCandidate && !reviewAllowsQueue ? 'Review only' : selectedPiece ? 'Add to Play Box' : 'Select piece'}</button>
+        {r.isQualifiedCandidate && !reviewAllowsQueue && <button className="secondary-btn" disabled={!selectedPiece || placingRecordId === r.id} onClick={() => onRunSingleLineAnalysis?.(selectedPiece, r)}>Run single-line analysis</button>}
         {recordActionMessage[r.id] && <small className="record-action-message">{recordActionMessage[r.id]}</small>}
         {committed && <small className="record-action-message">Piece already committed this week.</small>}
         {queuedForPiece && <small className="record-action-message">This piece is in the Play Box.</small>}
@@ -299,6 +314,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
         earnings={pieceEarnings[profile.id] || 0}
         onUpdate={updateDashboardPiece}
         onStartWeek={startDashboardWeek}
+        onAnalyze={onAnalyzePiece}
         onNavigate={onNavigate}
       />)}</div> : <div className="season-pieces-empty">No season pieces yet. Create your first one in Season Manager.</div>}
     </section>
@@ -722,7 +738,7 @@ export default function App() {
     setAutoPlayLock(false); setScanRequest(null); setActive('Dashboard'); handleActivity();
   }, [dataFolder, handleActivity]);
 
-  const handleStartWeek = useCallback(async (profile, { auto = false } = {}) => {
+  const handleStartWeek = useCallback(async (profile, { auto = false, analysisOnly = false } = {}) => {
     if (!dataFolder?.handle || !profile) return;
     try {
       // Reset Dashboard records before advancing the piece or starting its scan.
@@ -733,12 +749,21 @@ export default function App() {
         : profile;
       handleActivity();
       setAutoPlayLock(auto);
-      setScanRequest({ profileId: scheduledProfile.id, requestId: scheduledProfile.id + '-' + Date.now(), autoPlay: auto });
+      setScanRequest({ profileId: scheduledProfile.id, requestId: scheduledProfile.id + '-' + Date.now(), autoPlay: auto, mode: analysisOnly ? 'analysis-only' : 'weekly-selection' });
       setActive('AI Predictions');
     } catch (e) {
       console.error(e);
     }
   }, [dataFolder, handleActivity]);
+
+  const handleAnalyzePiece = useCallback((profile) => handleStartWeek(profile, { analysisOnly: true }), [handleStartWeek]);
+
+  const handleRunSingleLineAnalysis = useCallback(async (profile, record) => {
+    if (!profile || !record || !dataFolder?.handle) return;
+    setAutoPlayLock(false);
+    setScanRequest({ profileId: profile.id, requestId: 'single-line-' + profile.id + '-' + record.id + '-' + Date.now(), mode: 'single-line', targetRecordId: record.id, targetTicker: record.ticker, targetSide: record.side });
+    setActive('AI Predictions');
+  }, [dataFolder]);
 
   // Auto mode selects one eligible active piece at random every minute.
   useEffect(() => {
@@ -819,7 +844,7 @@ export default function App() {
         {active === 'Dashboard' && (
           <>
             <DataFolderConnect onFolderReady={setDataFolder} onAccountChange={(account) => { setKalshiAccount(account); if (!account?.connected) handlePaperToggle(true); }} />
-            <Dashboard dataFolder={dataFolder} activityFilter={activityFilter} onActivityFilter={setActivityFilter} refreshKey={refreshKey} paperMode={paperMode} onNavigate={setActive} onActivity={handleActivity} onStartWeek={handleStartWeek} playBox={playBox} onAddToPlayBox={handleAddToPlayBox} onRemoveFromPlayBox={handleRemoveFromPlayBox} onCommitPlayBox={handleCommitPlayBox} committingPlayBox={committingPlayBox} kalshiConnected={!!kalshiAccount?.connected} />
+            <Dashboard dataFolder={dataFolder} activityFilter={activityFilter} onActivityFilter={setActivityFilter} refreshKey={refreshKey} paperMode={paperMode} onNavigate={setActive} onActivity={handleActivity} onStartWeek={handleStartWeek} onAnalyzePiece={handleAnalyzePiece} onRunSingleLineAnalysis={handleRunSingleLineAnalysis} playBox={playBox} onAddToPlayBox={handleAddToPlayBox} onRemoveFromPlayBox={handleRemoveFromPlayBox} onCommitPlayBox={handleCommitPlayBox} committingPlayBox={committingPlayBox} kalshiConnected={!!kalshiAccount?.connected} />
           </>
         )}
         {active === 'Live Market Scanner' && (
