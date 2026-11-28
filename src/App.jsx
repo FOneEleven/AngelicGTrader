@@ -124,7 +124,15 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
             },
           });
         }
-        const committed = trades.some((trade) => trade.week === currentWeek && /^(open|pending|placed|submitted)$/i.test(String(trade.status || '')));
+        const unsettledStatuses = /^(open|pending|placed|submitted|awaiting[-_ ]?settlement|unsettled)$/i;
+        const hasUnsettledTrade = trades.some((trade) => {
+          const resolution = String(trade.resolutionStatus || '').toLowerCase();
+          const status = String(trade.status || '').toLowerCase();
+          return resolution !== 'resolved' && unsettledStatuses.test(status);
+        });
+        const hasCommittedSelection = String(profile.selectionResolution?.status || '').toLowerCase() === 'committed' ||
+          (profile.selectedLines || []).some((line) => String(line.playBoxStatus || '').toLowerCase() === 'committed');
+        const committed = hasUnsettledTrade || hasCommittedSelection;
         const confirmedReturns = trades.reduce((sum, trade) => sum + (trade.walletReturnConfirmed === true ? (Number(trade.walletReturnedAmount) || 0) : 0), 0);
         const currentWorth = confirmedWalletReturns(trades);
         return { id: profile.id, profile: savedProfile, earnings: currentWorth, committed };
