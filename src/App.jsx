@@ -229,7 +229,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
           {eligiblePieces.map((p) => <option key={p.id} value={p.id}>{p.name + ' · ' + (p.paperMode ? 'Paper' : 'Live') + ' · ' + String.fromCharCode(36) + Number(p.originalAllocation ?? p.initialBalance ?? p.balance ?? p.quotaValue).toFixed(2)}</option>)}
         </select>
         <button className="secondary-btn" disabled={!selectedPiece || placingRecordId === r.id || alreadyPlaced || queuedForPiece || !canQueueSelection} onClick={() => placeDashboardRecord(r)}>{placingRecordId === r.id ? 'Adding…' : queuedForPiece ? 'In Play Box' : r.isQualifiedCandidate && !reviewAllowsQueue ? 'Review only' : selectedPiece ? 'Add to Play Box' : 'Select piece'}</button>
-        {r.isQualifiedCandidate && !reviewAllowsQueue && <button className="secondary-btn" disabled={!selectedPiece || placingRecordId === r.id} onClick={() => onRunSingleLineAnalysis?.(selectedPiece, r)}>Run single-line analysis</button>}
+        {r.isQualifiedCandidate && !reviewAllowsQueue && <button className="secondary-btn" disabled={!(selectedPiece || seasonProfiles.find((p) => p.activePlayer !== false)) || placingRecordId === r.id} onClick={() => onRunSingleLineAnalysis?.(selectedPiece || seasonProfiles.find((p) => p.activePlayer !== false), r)}>Run single-line analysis</button>}
         {recordActionMessage[r.id] && <small className="record-action-message">{recordActionMessage[r.id]}</small>}
         {committed && <small className="record-action-message">Piece already committed this week.</small>}
         {queuedForPiece && <small className="record-action-message">This piece is in the Play Box.</small>}
