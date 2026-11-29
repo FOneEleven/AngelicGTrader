@@ -50,6 +50,10 @@ export default function Recommendations({ dataFolder, paperMode: currentPaperMod
 
   const activeSeasons = seasons.filter((profile) => !['reserve', 'inactive', 'split'].includes(String(profile.status || 'active')));
   const reserveSeasons = seasons.filter((profile) => profile.status === 'reserve');
+  const allocationOf = (profile) => Math.max(0, Number(profile.originalAllocation ?? profile.initialBalance ?? profile.balance ?? profile.quotaValue) || 0);
+  const activeLiveAllocation = activeSeasons.filter((profile) => profile.paperMode === false).reduce((sum, profile) => sum + allocationOf(profile), 0);
+  const reserveLiveAllocation = reserveSeasons.filter((profile) => profile.paperMode === false).reduce((sum, profile) => sum + allocationOf(profile), 0);
+  const liveHeadroom = availableBalance - activeLiveAllocation;
 
   async function moveToReserve(profile) {
     try {
@@ -116,6 +120,15 @@ export default function Recommendations({ dataFolder, paperMode: currentPaperMod
     <div className="page-heading"><div><div className="eyebrow">WORKSPACE</div><h1>Season Manager</h1><p>Create, configure, and divide season pieces. Each piece controls its own share of season funds.</p></div></div>
     {!root && <div className="notice"><div className="notice-icon"><WalletCards size={18}/></div><div><b>Connect a data folder</b><span>Season profiles and balances are saved locally.</span></div></div>}
     {error && <div className="notice error-notice"><b>{error}</b></div>}
+    <section className="panel live-allocation-coverage">
+      <div className="panel-heading"><div><h2>Live allocation coverage</h2><p>Every live season piece is counted against the connected Kalshi wallet, including pieces currently reserved.</p></div><span className={liveHeadroom > 0 ? 'status-pill' : 'status-pill warning'}>{walletConnected ? (liveHeadroom > 0 ? 'BALANCED' : 'RESERVE REQUIRED') : 'WALLET OFFLINE'}</span></div>
+      <div className="live-allocation-grid">
+        <div><small>Kalshi available balance</small><b>{walletConnected ? money(availableBalance) : '—'}</b></div>
+        <div><small>Active live allocations</small><b>{money(activeLiveAllocation)}</b></div>
+        <div><small>Reserve live allocations</small><b>{money(reserveLiveAllocation)}</b></div>
+        <div><small>Active headroom</small><b className={liveHeadroom > 0 ? 'positive' : 'negative'}>{walletConnected ? money(liveHeadroom) : '—'}</b></div>
+      </div>
+    </section>
     {activeSeasons.length === 0 && reserveSeasons.length === 0 && <div className="notice" role="note"><div className="notice-icon"><WalletCards size={18}/></div><div><b>Start with a committed season piece</b><span>Commit a season (season piece), then open the piece and select a strategy before running analysis.</span></div></div>}
     <section className="panel season-create-panel">
       <div className="panel-heading"><div><h2>Create a season</h2><p>Randomize the statue and base until you find the piece you want.</p></div><span className="status-pill">{paperMode ? 'PAPER SEASON' : 'LIVE SEASON'}</span></div>
