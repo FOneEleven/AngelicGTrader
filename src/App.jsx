@@ -15,7 +15,7 @@ import SystemLogs from './components/SystemLogs';
 import GameDay from './components/GameDay';
 import PredictionHistory from './components/PredictionHistory';
 import SeasonPieceEntry from './components/SeasonPieceEntry';
-import { readSettings, writeSettings, readDashboardRecords, deleteTrade, listSeasonProfiles, updateSeasonProfile, advanceSeasonWeek, readSeasonTrades, appendTrade, clearDashboardRecords, readPlayBox, writePlayBox, updateTradeRecord, archiveInactivePiece, confirmedWalletReturns } from './lib/dataModel';
+import { readSettings, writeSettings, readDashboardRecords, deleteTrade, listSeasonProfiles, updateSeasonProfile, advanceSeasonWeek, readSeasonTrades, appendTrade, clearDashboardRecords, readPlayBox, writePlayBox, updateTradeRecord, archiveInactivePiece, confirmedWalletReturns, reserveSeasonPiece, readNotifications, markNotificationChecked, addNotification, readBuyoutMonitorState, writeBuyoutMonitorState } from './lib/dataModel';
 import { readCache, isCacheFresh, appendCacheBatch } from './lib/marketCache';
 import { fetchSportsMarkets, submitKalshiOrders, fetchGameScoreResolutions, fetchMarketResolutions, fetchKalshiOrderStatuses } from './lib/kalshi';
 
@@ -373,6 +373,57 @@ export default function App() {
   const [playBox, setPlayBox] = useState([]);
   const [committingPlayBox, setCommittingPlayBox] = useState(false);
   const [autoPlayLock, setAutoPlayLock] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+
+
+  useEffect(() => {
+    const root = dataFolder?.handle;
+    if (!root) { setNotifications([]); return; }
+    readNotifications(root).then(setNotifications).catch(() => setNotifications([]));
+  }, [dataFolder, refreshKey]);
+
+  // Keep total active live-piece allocations within the verified Kalshi wallet.
+  // Reserved pieces remain in the profile structure and can be restored manually.
+  useEffect(() => {
+    const root = dataFolder?.handle;
+    if (!root || paperMode || !kalshiAccount?.connected) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const balance = Math.max(0, Number(kalshiAccount.balanceDollars) || 0);
+        const profiles = await listSeasonProfiles(root);
+        const activeLive = profiles.filter((profile) =>
+          profile.paperMode !== true && profile.status !== 'reserve' &&
+          profile.activePlayer !== false && String(profile.status || 'active') === 'active'
+        );
+        let committed = activeLive.reduce((sum, profile) =>
+          sum + Math.max(0, Number(profile.originalAllocation ?? profile.initialBalance ?? profile.balance ?? profile.quotaValue) || 0), 0);
+        if (committed <= balance + 0.005) return;
+        const newestFirst = [...activeLive].sort((a, b) =>
+          Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '') || Number(b.season) - Number(a.season));
+        const moved = [];
+        for (const profile of newestFirst) {
+          if (cancelled || committed <= balance + 0.005) break;
+          const allocation = Math.max(0, Number(profile.originalAllocation ?? profile.initialBalance ?? profile.balance ?? profile.quotaValue) || 0);
+          const updated = await reserveSeasonPiece(root, profile.id, 'Kalshi balance protection');
+          committed -= allocation;
+          moved.push(updated.name);
+        }
+        if (!cancelled && moved.length) {
+          await addNotification(root, {
+            type: 'balance', severity: 'warning',
+            title: 'Live pieces moved to Reserve',
+            message: moved.join(', ') + ' moved to Reserve because active live allocations exceeded the available Kalshi balance.',
+            dedupeKey: 'balance-reserve-' + Math.round(balance * 100) + '-' + moved.join('|'),
+          });
+          setNotifications(await readNotifications(root));
+          setRefreshKey((value) => value + 1);
+        }
+      } catch (error) { console.warn('Kalshi balance reserve enforcement failed:', error); }
+    })();
+    return () => { cancelled = true; };
+  }, [dataFolder, kalshiAccount?.connected, kalshiAccount?.balanceDollars, paperMode]);
 
   useEffect(() => {
     if (!dataFolder?.handle) { setPlayBox([]); return; }
@@ -878,7 +929,23 @@ export default function App() {
           {kalshiAccount && <div className="header-kalshi-account"><b>{kalshiAccount.accountName}</b><span>${Number(kalshiAccount.balanceDollars || 0).toFixed(2)}</span></div>}
           <PaperModeToggle enabled={paperMode} onChange={handlePaperToggle} disabled={!dataFolder?.handle || !kalshiAccount?.connected} />
           <a className="header-doc-btn" title="Documentation" href="https://github.com/FOneEleven/AngelicGTrader/blob/main/README.md" target="_blank" rel="noreferrer"><FileText size={16}/><span>Docs</span></a>
-          <button className="icon-btn" title="Notifications"><Bell size={17}/></button>
+          <div className="notification-anchor">
+            <button className={`icon-btn notification-bell ${notifications.some((item) => !item.checked) ? 'has-notifications' : ''}`} title="Notifications" aria-label="Notifications" aria-expanded={notificationsOpen} onClick={() => setNotificationsOpen((value) => !value)}>
+              <Bell size={17}/>{notifications.some((item) => !item.checked) && <span className="notification-count">{notifications.filter((item) => !item.checked).length}</span>}
+            </button>
+            {notificationsOpen && <div className="notification-dropdown">
+              <div className="notification-dropdown-head"><b>Notifications</b><span>{notifications.filter((item) => !item.checked).length} unchecked</span><button className="text-btn" onClick={() => setNotificationsOpen(false)}>Close</button></div>
+              <div className="notification-list">
+                {notifications.length ? notifications.map((item) => <article className={`notification-item ${item.checked ? 'checked' : ''} ${item.severity || 'info'}`} key={item.id}>
+                  <div className="notification-item-title"><b>{item.title || item.type || 'Notification'}</b><small>{new Date(item.createdAt).toLocaleString()}</small></div>
+                  <p>{item.message}</p>
+                  {item.explanation && <small className="notification-explanation">{item.explanation}</small>}
+                  {!item.checked && <button className="text-btn" onClick={async () => { await markNotificationChecked(dataFolder.handle, item.id); setNotifications(await readNotifications(dataFolder.handle)); }}>Mark checked</button>}
+                  {item.checked && <small className="notification-checked-label">Checked</small>}
+                </article>) : <div className="empty-state">No notifications.</div>}
+              </div>
+            </div>}
+          </div>
         </div>
       </header>
       {autoPlayLock && <div className="auto-play-lock-banner"><RefreshCw size={17} className="spin"/><b>Auto play is resolving.</b> Please wait while the season piece completes its selection. Navigation is disabled.</div>}
