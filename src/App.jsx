@@ -655,8 +655,8 @@ export default function App() {
               if (fillCount <= 0 && /cancel|expire|reject/i.test(String(order.status || ''))) {
                 await updateTradeRecord(root, trade.id, { status: 'unfilled', resolutionStatus: 'not-applicable', walletReturnConfirmed: false });
                 await updateSeasonProfile(root, profile.id, {
-                  activePlayer: profile.status === 'reserve' ? false : true,
-                  status: profile.status === 'reserve' ? 'reserve' : 'active',
+                  activePlayer: ['reserve', 'inactive', 'split'].includes(profile.status) ? false : true,
+                  status: ['reserve', 'inactive', 'split'].includes(profile.status) ? profile.status : 'active',
                   selectedLines: [],
                   selectionResolution: { ...(profile.selectionResolution || {}), status: 'unfilled', phase: 'order-ended-unfilled', message: 'Live order ended without any filled contracts.' },
                 });
@@ -700,8 +700,8 @@ export default function App() {
           if (won) {
             const earnedWorth = confirmedWalletReturns(profileTrades);
             let updated = await updateSeasonProfile(root, profile.id, {
-              activePlayer: profile.status === 'reserve' ? false : true,
-              status: profile.status === 'reserve' ? 'reserve' : 'active',
+              activePlayer: ['reserve', 'inactive', 'split'].includes(profile.status) ? false : true,
+              status: ['reserve', 'inactive', 'split'].includes(profile.status) ? profile.status : 'active',
               currentWorth: Math.round(earnedWorth * 100) / 100,
               selectedLines: [],
               lastPayout: payout, lastResolvedAt: resolvedAt,
