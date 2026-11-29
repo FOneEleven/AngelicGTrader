@@ -104,14 +104,3 @@ export async function fetchKalshiOrderStatuses(root, orderIds = []) {
   return orders;
 }
 
-
-const AI_MONEYLINE_BASE = 'https://angelicgtrader-dvhgf4dhc6hahqhs.westus3-01.azurewebsites.net/api/GetAIPredictionMoneylines';
-export async function fetchAIPredictionMoneylines() {
-  const response = await fetch(AI_MONEYLINE_BASE, { headers: { Accept: 'application/json' } });
-  if (!response.ok) {
-    const body = await response.text().catch(() => '');
-    throw new Error('AI game-winner feed HTTP ' + response.status + (body ? ': ' + body.slice(0, 300) : ''));
-  }
-  const data = await response.json();
-  return Array.isArray(data.markets) ? data.markets : [];
-}
