@@ -834,6 +834,7 @@ export default function App() {
         const markets = await fetchSportsMarkets();
         if (cancelled) return;
         const marketByTicker = new Map(markets.map((market) => [market.ticker, market]));
+        let payoutChanged = false;
         for (const record of moneyLineRecords) {
           if (cancelled) break;
           const market = marketByTicker.get(record.ticker);
@@ -844,7 +845,9 @@ export default function App() {
           const payoutMultiple = 1 / ask;
           if (Math.abs(Number(record.payoutMultiple) - payoutMultiple) < 0.0001) continue;
           await updateQualifiedCandidate(root, record.id, { payoutMultiple });
+          payoutChanged = true;
         }
+        if (payoutChanged && !cancelled) setRefreshKey((value) => value + 1);
       } catch (error) {
         console.warn('Money-Line Records payout refresh failed:', error);
       } finally {
