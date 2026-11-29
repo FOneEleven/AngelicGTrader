@@ -689,6 +689,21 @@ MATCHUP AND VERDICT:
   }
 
   result.baseProbabilityYes = baseProbabilityYes;
+  const historicalEvidence = input.historicalScoringEvidence;
+  let historicalAdjustedProbabilityYes = baseProbabilityYes;
+  let historicalAdjustmentPoints = 0;
+  if (historicalEvidence?.available && Number(historicalEvidence.sampleSize) > 0) {
+    const selectedSide = String(candidate.side || 'YES').toUpperCase();
+    const modelSideProbability = selectedSide === 'NO' ? 1 - baseProbabilityYes : baseProbabilityYes;
+    const historicalWinRate = 1 - Number(historicalEvidence.losingOutcomeRate || 0);
+    const evidenceWeight = Math.min(0.35, Number(historicalEvidence.sampleSize) / (Number(historicalEvidence.sampleSize) + 10) * 0.35);
+    const adjustedSideProbability = Math.max(0, Math.min(1, modelSideProbability * (1 - evidenceWeight) + historicalWinRate * evidenceWeight));
+    historicalAdjustmentPoints = (adjustedSideProbability - modelSideProbability) * 100;
+    historicalAdjustedProbabilityYes = selectedSide === 'NO' ? 1 - adjustedSideProbability : adjustedSideProbability;
+  }
+  result.historicalScoringEvidence = historicalEvidence;
+  result.historicalAdjustedProbabilityYes = historicalAdjustedProbabilityYes;
+  result.historicalAdjustmentPoints = historicalAdjustmentPoints;
   result.slowPaceExplanation = String(result.slowPaceExplanation || 'Live pace data unavailable').trim().split(/\s+/).slice(0, 5).join(' ');
   result.teamPercentile = result.teamPercentile != null && Number.isFinite(Number(result.teamPercentile)) && Number(result.teamPercentile) >= 0 && Number(result.teamPercentile) <= 100
     ? Number(result.teamPercentile) : null;
@@ -704,7 +719,7 @@ MATCHUP AND VERDICT:
   const weatherPenalty = league === 'NFL' ? (Number(weather?.penaltyPoints) || 0) : 0;
   const expectedMotivationAdjustment = percentileAdjustment - weatherPenalty - quarterbackPenalty;
   result.motivationAdjustmentPoints = expectedMotivationAdjustment;
-  result.probabilityYes = Math.max(0, Math.min(1, baseProbabilityYes + expectedMotivationAdjustment / 100));
+  result.probabilityYes = Math.max(0, Math.min(1, historicalAdjustedProbabilityYes + expectedMotivationAdjustment / 100));
   const percentileSummary = 'Selected team=' + (teamRank == null ? 'unknown' : teamRank) + 'th percentile; opponent=' + (opponentRank == null ? 'unknown' : opponentRank) + 'th percentile.';
   const weatherSummary = weather?.available ? (weather.indoor ? ' Indoor venue; no weather penalty.' : ' Gusts=' + (weather.windGustMph ?? 'unknown') + ' mph; heavy rain=' + !!weather.heavyRain + '; freezing=' + !!weather.freezing + '; ice=' + !!weather.ice + ' (−' + weatherPenalty + ' pp).') : ' Weather unavailable (' + (weather?.reason || 'no forecast') + '); no weather deduction applied.';
   const qbSummary = quarterbackPenalty ? ' Starting QB unavailable (−12 pp): ' + (result.startingQbRationale || 'ESPN summary evidence') + '.' : result.startingQbAvailable === true ? ' Starting QB confirmed available.' : ' Starting QB availability unverified; no QB deduction applied.';
@@ -715,6 +730,9 @@ MATCHUP AND VERDICT:
   result.missingData = (result.missingData || []).filter((item) =>
     !/percentile/i.test(String(item))
   );
+  if (!historicalEvidence?.available && !/moneyline/.test(String(input.contract.marketType || ''))) {
+    result.missingData.push('Verified historical team scoring results are unavailable for the exact selected threshold and side.');
+  }
   if (!['A', 'B'].includes(result.matchupGrade) && verdict === 'KEEP') verdict = 'REJECT';
   if (result.missingData.length && verdict === 'KEEP') verdict = 'REVIEW';
 
@@ -765,6 +783,9 @@ MATCHUP AND VERDICT:
       historicalScoringEvidence: input.historicalScoringEvidence,
       motivationAssessment: result.motivationAssessment,
       baseProbabilityYes,
+      historicalScoringEvidence: historicalEvidence,
+      historicalAdjustedProbabilityYes,
+      historicalAdjustmentPoints,
       finalProbabilityYes: result.probabilityYes,
       motivationAdjustments: { bothTop22Points: -3, bothBottom64Points: 3, otherwisePoints: 0 },
     },
