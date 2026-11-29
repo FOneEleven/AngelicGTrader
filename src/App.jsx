@@ -896,7 +896,7 @@ export default function App() {
           <AIPredictions dataFolder={dataFolder} onActivity={handleActivity} onNavigate={setActive} scanRequest={scanRequest} onQueueSelection={handleAddToPlayBox} onScanResolved={handleScanResolved} onAnalyzePiece={handleRunActivePieceAnalysis} autoPlayActive={autoPlayLock} />
         )}
         {active === 'Prediction History' && (
-          <PredictionHistory dataFolder={dataFolder} refreshKey={refreshKey} />
+          <PredictionHistory dataFolder={dataFolder} refreshKey={refreshKey} onQueueSelection={handleAddToPlayBox} onActivity={handleActivity} />
         )}
         {active === 'System Logs' && <SystemLogs dataFolder={dataFolder} />}
         {active === 'Game Day' && (
