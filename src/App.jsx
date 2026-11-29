@@ -502,7 +502,9 @@ export default function App() {
         const buyoutState = await readBuyoutMonitorState(root);
         let buyoutStateChanged = false;
         const monitorItems = [
-          ...work.map((entry) => ({ source: 'trade', trade: entry.trade, profile: entry.profile })),
+          ...work.filter((entry) => entry.paper || (
+            entry.trade.orderId && (Number(entry.trade.fillCount) > 0 || Number(orderById.get(entry.trade.orderId)?.fill_count) > 0)
+          )).map((entry) => ({ source: 'trade', trade: entry.trade, profile: entry.profile })),
           ...underReviewRecords.map((record) => ({ source: 'record', trade: record, profile: monitoredProfiles.find((p) => p.id === record.seasonPieceId) || null })),
         ];
         for (const item of monitorItems) {
