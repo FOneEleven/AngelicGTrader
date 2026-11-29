@@ -390,7 +390,7 @@ export default function App() {
   // Reserved pieces remain in the profile structure and can be restored manually.
   useEffect(() => {
     const root = dataFolder?.handle;
-    if (!root || paperMode || !kalshiAccount?.connected) return;
+    if (!root || !kalshiAccount?.connected) return;
     let cancelled = false;
     (async () => {
       try {
@@ -426,7 +426,7 @@ export default function App() {
       } catch (error) { console.warn('Kalshi balance reserve enforcement failed:', error); }
     })();
     return () => { cancelled = true; };
-  }, [dataFolder, kalshiAccount?.connected, kalshiAccount?.balanceDollars, paperMode, refreshKey]);
+  }, [dataFolder, kalshiAccount?.connected, kalshiAccount?.balanceDollars, refreshKey]);
 
   useEffect(() => {
     if (!dataFolder?.handle) { setPlayBox([]); return; }
