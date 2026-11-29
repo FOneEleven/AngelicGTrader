@@ -1043,8 +1043,9 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
         updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'OFF-TIME MONEYLINE FALLBACK · normal strategy returned no selection · candidates=' + moneylineCandidates.length + ' · decimal odds 1.03–1.07 · probability floor=' + Math.round(moneylineFloor*100) + '% (' + risk + ' risk setting) · model must exceed current YES ask.' }]);
         const tried = new Set();
         for (const item of moneylineCandidates) {
-          if (tried.has(item.market.ticker)) continue;
-          tried.add(item.market.ticker);
+          const candidateKey = item.market.ticker + '|' + item.side;
+          if (tried.has(candidateKey)) continue;
+          tried.add(candidateKey);
           try {
             setProgress('Off-time moneyline · modeling ' + item.team + ' to win…');
             const marketForModel = {
