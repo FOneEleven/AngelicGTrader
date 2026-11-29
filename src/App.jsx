@@ -236,7 +236,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       ? Number(r.finalSideProbability) * 100
       : r.modelProbability != null ? Number(r.modelProbability) * 100 : Number(r.probability);
     return <tr key={r.id}>
-      <td>{r.isQualifiedCandidate ? (r.line ?? '—') : new Date(r.timestamp).toLocaleString()}</td>
+      <td>{r.isQualifiedCandidate ? <>{r.line ?? '—'}{r.buyoutArrow && <small className={`buyout-trend ${r.buyoutArrow === '↑' ? 'up' : r.buyoutArrow === '↓' ? 'down' : ''}`}>{r.buyoutArrow} {Number(r.buyoutChangePoints || 0).toFixed(1)} pts</small>}{r.buyoutSignal && <strong className={`buyout-flag ${r.buyoutSignal}`}>! {String(r.buyoutSignal).toUpperCase()} · {r.slowPaceExplanation || 'Pacing review pending'}</strong>}</> : new Date(r.timestamp).toLocaleString()}</td>
       {!r.isQualifiedCandidate && <td>{r.matchup}</td>}
       {!r.isQualifiedCandidate && <td>{r.market}</td>}
       <td>{r.side}</td>
