@@ -486,6 +486,7 @@ export async function appendQualifiedCandidate(root, candidate) {
     candidate.status || 'qualified-review',
     JSON.stringify({
       isQualifiedCandidate: true, ticker: candidate.ticker || null,
+      marketType: candidate.marketType || 'team-total',
       league: candidate.league || null, team: candidate.team || null, opponent: candidate.opponent || null,
       gameTime: candidate.gameTime || null, occurrenceTime: candidate.occurrenceTime || candidate.gameTime || null,
       expectedExpiration: candidate.expectedExpiration || null, event: candidate.event || null,
