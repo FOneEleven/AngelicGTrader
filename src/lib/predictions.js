@@ -42,7 +42,7 @@ export function computePredictions(markets, opts = {}) {
   const now = Date.now();
   const closeCutoff = now + cfg.maxHoursToClose * 3_600_000;
 
-  const teamTotals = markets.filter((m) => {
+  const moneylines = markets.filter((m) => {\n    if (!/^KX(NFL|NBA|MLB)GAME-/.test(m.ticker || '')) return false;\n    const status = String(m.status || '').toLowerCase();\n    if ((status && !['open', 'active'].includes(status)) || m.isClosed === true) return false;\n    const eventStart = resolveGameTime(m);\n    const eventStartMs = eventStart ? Date.parse(eventStart) : NaN;\n    if (!Number.isFinite(eventStartMs) || eventStartMs <= now) return false;\n    const marketClose = m.closeTime ? Date.parse(m.closeTime) : NaN;\n    if (Number.isFinite(marketClose) && marketClose <= now) return false;\n    return true;\n  }).map((m) => ({ ...m, marketType: 'moneyline', league: leagueOf(m.ticker) }));\n\n  const teamTotals = markets.filter((m) => {
     if (!TEAM_TOTAL.test(m.ticker || '')) return false;
     const status = String(m.status || '').toLowerCase();
     if ((status && !['open', 'active'].includes(status)) || m.isClosed === true) return false;
