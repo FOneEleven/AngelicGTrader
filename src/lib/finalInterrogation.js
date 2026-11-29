@@ -3,7 +3,7 @@ import { getCachedFinalInterrogation, setCachedFinalInterrogation } from './fina
 const BASE = import.meta.env.VITE_FINAL_INTERROGATION_URL
   || 'https://angelicgtrader-dvhgf4dhc6hahqhs.westus3-01.azurewebsites.net/api/FinalInterrogation';
 
-export async function finalInterrogateCandidate({ candidate, market, teamStats, opponentStats, baselinePrediction, pieceInstruction, season, root }) {
+export async function finalInterrogateCandidate({ candidate, market, teamStats, opponentStats, baselinePrediction, pieceInstruction, season, root, allowLiveMonitor = false }) {
   if (!candidate || !market || !teamStats || !opponentStats) {
     throw new Error('candidate, market, teamStats, and opponentStats are required');
   }
@@ -12,7 +12,7 @@ export async function finalInterrogateCandidate({ candidate, market, teamStats, 
   const eventStart = market.occurrenceTime || market.gameTime;
   const eventStartMs = eventStart ? Date.parse(eventStart) : NaN;
   if (!Number.isFinite(eventStartMs)) throw new Error('Pregame check failed: official event start time is missing.');
-  if (eventStartMs <= Date.now()) throw new Error('Pregame check failed: contest has already started.');
+  if (eventStartMs <= Date.now() && !allowLiveMonitor) throw new Error('Pregame check failed: contest has already started.');
   const marketCloseMs = market.closeTime ? Date.parse(market.closeTime) : NaN;
   if (Number.isFinite(marketCloseMs) && marketCloseMs <= Date.now()) {
     throw new Error('Market is already closed; no new position can be evaluated.');
@@ -31,6 +31,7 @@ export async function finalInterrogateCandidate({ candidate, market, teamStats, 
     opponent: market.opponent || candidate.opponent || opponentStats.name || '',
     eventStart,
     eventId: market.eventId || market.eventTicker || market.eventName || '',
+    allowLiveMonitor,
     teamStats, opponentStats, pieceInstruction, season,
   };
   const applyCandidatePerspective = (review) => {
