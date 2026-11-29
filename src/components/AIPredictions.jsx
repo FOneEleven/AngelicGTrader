@@ -129,6 +129,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
   const [autoRetryAt, setAutoRetryAt] = useState(null);
   const [autoRetrySeconds, setAutoRetrySeconds] = useState(0);
   const autoRetryTimerRef = useRef(null);
+  const lastSharedMarketRefreshRequestRef = useRef('');
   const [error, setError] = useState('');
   const [season, setSeason] = useState(dataFolder?.season || 1);
   const [week, setWeek] = useState('week1');
@@ -245,7 +246,11 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       );
       // Older market-cache batches predate game-winner contracts. Refresh the
       // same GetKalshiMarkets source once when no upcoming game-winner is cached.
-      if (!hasUpcomingGameWinner) {
+      const refreshForAnalysis = !!scanRequest?.requestId &&
+        scanRequest.mode !== 'single-line' &&
+        lastSharedMarketRefreshRequestRef.current !== scanRequest.requestId;
+      if (!hasUpcomingGameWinner || refreshForAnalysis) {
+        if (refreshForAnalysis) lastSharedMarketRefreshRequestRef.current = scanRequest.requestId;
         try {
           const refreshedMarkets = await fetchSportsMarkets();
           if (refreshedMarkets.length) {
