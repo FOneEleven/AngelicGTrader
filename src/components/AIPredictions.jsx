@@ -1024,6 +1024,22 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           (Number.isFinite(a.resolutionMs) ? windowStart(a.resolutionMs) : Infinity) - (Number.isFinite(b.resolutionMs) ? windowStart(b.resolutionMs) : Infinity) ||
           Date.parse(a.gameTime) - Date.parse(b.gameTime)
         );
+        // Keep the nearest expected-resolution window first, then randomize
+        // the eligible games within each four-hour window before interrogation.
+        for (let start = 0; start < moneylineCandidates.length;) {
+          const windowKey = Number.isFinite(moneylineCandidates[start].resolutionMs) ? windowStart(moneylineCandidates[start].resolutionMs) : Infinity;
+          let end = start + 1;
+          while (end < moneylineCandidates.length) {
+            const nextKey = Number.isFinite(moneylineCandidates[end].resolutionMs) ? windowStart(moneylineCandidates[end].resolutionMs) : Infinity;
+            if (nextKey !== windowKey) break;
+            end += 1;
+          }
+          for (let i = end - 1; i > start; i -= 1) {
+            const j = start + Math.floor(Math.random() * (i - start + 1));
+            [moneylineCandidates[i], moneylineCandidates[j]] = [moneylineCandidates[j], moneylineCandidates[i]];
+          }
+          start = end;
+        }
         updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'OFF-TIME MONEYLINE FALLBACK · normal strategy returned no selection · candidates=' + moneylineCandidates.length + ' · decimal odds 1.03–1.07 · probability floor=' + Math.round(moneylineFloor*100) + '% (' + risk + ' risk setting) · model must exceed current YES ask.' }]);
         const tried = new Set();
         for (const item of moneylineCandidates) {
