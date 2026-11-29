@@ -136,7 +136,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       }));
       const currentProfiles = pieceEntries.map((entry) => entry.profile);
       if (!cancelled) {
-        setSeasonProfiles(currentProfiles.filter((profile) => profile.activePlayer !== false && String(profile.status || 'active').toLowerCase() === 'active'));
+        setSeasonProfiles(currentProfiles.filter((profile) => profile.activePlayer !== false && String(profile.status || 'active').toLowerCase() === 'active' && !profile.selectedLines?.some((line) => line?.ticker)));
         setPieceEarnings(Object.fromEntries(pieceEntries.map((entry) => [entry.id, entry.earnings])));
         setPieceCommitments(Object.fromEntries(pieceEntries.map((entry) => [entry.id, entry.committed])));
         setCommittedLines(pieceEntries.flatMap((entry) => entry.committedTrades));
