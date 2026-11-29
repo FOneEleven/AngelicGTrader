@@ -28,8 +28,10 @@ function closeDate(iso) {
 function marketTeamName(m) {
   const text = (m.subtitle || m.title || '').replace(/^Will\s+(?:the\s+)?/i, '').replace(/\s+score\s+over\s+/i, ' over ');
   const match = text.match(/^(.+?)\s+over\s+[\d.]+/i);
-  return match ? match[1].trim() : text.trim();
+  return (match ? match[1] : text).replace(/\s+(?:wins|to win|win)$/i, '').trim();
 }
+function eventIdentity(m) { return String(m?.eventTicker || m?.ticker || '').split('-').slice(1, 2)[0] || ''; }
+function normalizedTeam(value) { return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
 function leagueFor(p) {
   const match = String(p.league || '').match(/^(NFL|NBA|MLB)$/i);
   return match ? match[1].toUpperCase() : null;
