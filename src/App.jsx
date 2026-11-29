@@ -257,7 +257,8 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
   const bucketedOrdinaryMoneyLineRecords = bucketByExpectedResolution(ordinaryMoneyLineRecords);
   const renderRecordRow = (r) => {
     const price = Number(r.price);
-    const payout = price > 0 ? (100 / price).toFixed(2) + 'x' : '—';
+    const savedPayout = r.payoutMultiple != null && Number.isFinite(Number(r.payoutMultiple)) ? Number(r.payoutMultiple) : null;
+    const payout = savedPayout != null ? savedPayout.toFixed(2) + 'x' : price > 0 ? (100 / price).toFixed(2) + 'x' : '—';
     const eligiblePieces = seasonProfiles.filter((p) =>
       p.activePlayer !== false &&
       String(p.status || 'active').toLowerCase() === 'active' &&
