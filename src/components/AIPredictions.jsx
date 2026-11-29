@@ -211,13 +211,16 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
       if (activeSeason && activeSeason !== season) setSeason(activeSeason);
       const profiles = await listSeasonProfiles(root);
       setSeasonProfiles(profiles);
+      const eligibleProfiles = profiles.filter((profile) =>
+        profile.activePlayer !== false && !profile.selectedLines?.some((line) => line?.ticker)
+      );
       const requestedProfileId = scanRequest?.requestId !== handledScanRef.current ? scanRequest?.profileId : null;
-      const activeProfile = profiles.find((profile) => profile.id === requestedProfileId) || profiles.find((profile) => profile.id === selectedPieceId) || profiles.find((profile) => profile.id === 'season-' + (activeSeason || season)) || null;
+      const activeProfile = eligibleProfiles.find((profile) => profile.id === requestedProfileId) || eligibleProfiles.find((profile) => profile.id === selectedPieceId) || eligibleProfiles.find((profile) => profile.id === 'season-' + (activeSeason || season)) || null;
       if (activeProfile && selectedPieceId !== activeProfile.id) setSelectedPieceId(activeProfile.id);
       if (activeProfile && activeProfile.season !== season) setSeason(activeProfile.season);
       setSeasonProfile(activeProfile);
       setPiecePrompt(activeProfile?.piecePrompt || activeProfile?.pieceMessages?.filter((item) => item.role === 'user').slice(-1)[0]?.content || '');
-      const otherProfiles = profiles.filter((profile) => profile.id !== activeProfile?.id && profile.activePlayer !== false);
+      const otherProfiles = profiles.filter((profile) => profile.id !== activeProfile?.id);
       const otherTrades = (await Promise.all(otherProfiles.map((profile) => readSeasonTrades(root, profile)))).flat();
       setOtherPieceTickers([...otherTrades.map((trade) => trade.ticker), ...otherProfiles.flatMap((profile) => (profile.selectedLines || []).map((item) => item.ticker))].filter(Boolean));
       const profileTrades = activeProfile ? await readSeasonTrades(root, activeProfile) : [];
@@ -987,7 +990,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
   }
   async function recordPrediction(p) {
     if (!paperMode) { setError('Paper mode must be ON to record predictions.'); return; }
-    if (seasonProfile?.activePlayer === false) { setError('This season piece is inactive after a loss and cannot record new matches.'); return; }
+    if (seasonProfile?.activePlayer === false || seasonProfile?.selectedLines?.some((item) => item?.ticker)) { setError('This season piece already has a selected game or is inactive; remove its existing Play Box selection before placing another bet.'); return; }
     if (!root) { setError('Connect a data folder first.'); return; }
     const line = p.lines[idxFor(p)], side = sideFor(p), analysis = analyses[line?.ticker];
     const probability = probabilityFor(analysis, side), ask = askFor(line, side);
@@ -1066,7 +1069,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
         <div style={{display:'grid',gridTemplateColumns:'minmax(240px, 42%) minmax(0, 1fr)',gap:14,alignItems:'stretch',overflow:'visible',marginBottom:16}}>
           <div className="piece-instruction-box" style={{width:'100%',minWidth:0,maxWidth:'100%',boxSizing:'border-box',overflow:'visible'}}>
             <label htmlFor="active-season-piece">Active season piece</label>
-            <select id="active-season-piece" value={selectedPieceId} onChange={(e) => { const id = e.target.value; const profile = seasonProfiles.find((item) => item.id === id); setSelectedPieceId(id); if (profile) { setSeasonProfile(profile); setSeason(profile.season); setPiecePrompt(profile.piecePrompt || profile.pieceMessages?.filter((item) => item.role === 'user').slice(-1)[0]?.content || ''); setStatsByKey({}); setStatsResolved(false); setAnalyses({}); setAnalysisErrors({}); setAutoRetryCount(0); setFinalProbabilities({}); handledScanRef.current = null; setBatchStatus({ phase: 'cache-read', message: 'Loading this piece and restoring its saved model analysis from metadata.', batch: 0, total: 0, ladders: 0, lines: 0 }); setProgress('Restoring saved metadata for ' + profile.name); } }}>{seasonProfiles.filter((profile) => profile.activePlayer !== false).map((profile) => <option key={profile.id} value={profile.id}>{profile.name} · {profile.selectionStrategy || "standard"}</option>)}</select>
+            <select id="active-season-piece" value={selectedPieceId} onChange={(e) => { const id = e.target.value; const profile = seasonProfiles.find((item) => item.id === id); setSelectedPieceId(id); if (profile) { setSeasonProfile(profile); setSeason(profile.season); setPiecePrompt(profile.piecePrompt || profile.pieceMessages?.filter((item) => item.role === 'user').slice(-1)[0]?.content || ''); setStatsByKey({}); setStatsResolved(false); setAnalyses({}); setAnalysisErrors({}); setAutoRetryCount(0); setFinalProbabilities({}); handledScanRef.current = null; setBatchStatus({ phase: 'cache-read', message: 'Loading this piece and restoring its saved model analysis from metadata.', batch: 0, total: 0, ladders: 0, lines: 0 }); setProgress('Restoring saved metadata for ' + profile.name); } }}>{seasonProfiles.filter((profile) => profile.activePlayer !== false && !profile.selectedLines?.some((line) => line?.ticker)).map((profile) => <option key={profile.id} value={profile.id}>{profile.name} · {profile.selectionStrategy || "standard"}</option>)}</select>
             <div className="piece-instruction-current"><b>Saved piece instruction</b><span>{piecePrompt || 'No instruction saved. Open the piece avatar on Dashboard or Game Day to send it a message.'}</span></div>
             <button
               type="button"
