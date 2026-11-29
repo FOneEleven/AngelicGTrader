@@ -1,11 +1,20 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Trophy, RefreshCw, Users, CalendarDays } from 'lucide-react';
 import SeasonPieceEntry from './SeasonPieceEntry';
-import { listSeasonProfiles, readSeasonTrades, updateSeasonProfile, advanceSeasonWeek, confirmedWalletReturns, readInactivePieces, readPlayBox, writePlayBox, archiveInactivePiece } from '../lib/dataModel';
+import { listSeasonProfiles, readSeasonTrades, updateSeasonProfile, advanceSeasonWeek, confirmedWalletReturns, readInactivePieces, removeInactivePiece, readPlayBox, writePlayBox, archiveInactivePiece } from '../lib/dataModel';
 import { readCache as readMarketCache } from '../lib/marketCache';
 
 const FILTERS = [{ id: 'active', label: 'Active' }, { id: 'all', label: 'All' }, { id: 'winners', label: 'Highest winners' }];
 const isLoss = (trade) => /^(lost|loss|settled_loss|settled-loss)$/i.test(String(trade.outcome || trade.status || '')) || Number(trade.earnings ?? trade.profit ?? 0) < 0;
+const isPendingCommittedTrade = (trade) => {
+  const status = String(trade.status || '').toLowerCase();
+  const resolution = String(trade.resolutionStatus || '').toLowerCase();
+  const committed = trade.source === 'play-box' || Boolean(trade.orderGroupId) || String(trade.id || '').startsWith('playbox-trade-');
+  return committed &&
+    !['unfilled', 'cancelled', 'canceled', 'won', 'lost', 'closed', 'settled'].includes(status) &&
+    !['resolved', 'not-applicable'].includes(resolution) &&
+    !/^(won|lost)$/i.test(String(trade.outcome || ''));
+};
 
 function formatLocalEventTime(value) {
   if (!value) return '';
@@ -103,42 +112,66 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
       const firstWeekProfiles = new Set();
       for (let profile of [...nextProfiles]) {
         const profileTrades = map[profile.id] || [];
-        const selectedLine = profile.selectedLines?.[0];
-        const currentWeek = profile.nextScheduledWeek || 'week1';
-        const committedTrade = selectedLine?.ticker
+        let selectedLine = profile.selectedLines?.[0];
+        const pendingTrade = profileTrades.find(isPendingCommittedTrade) || null;
+        const currentWeek = profile.nextScheduledWeek || pendingTrade?.week || 'week1';
+        const committedTrade = (selectedLine?.ticker
           ? profileTrades.find((trade) =>
-              trade.week === currentWeek &&
               trade.ticker === selectedLine.ticker &&
-              !['unfilled', 'cancelled', 'canceled'].includes(String(trade.status || '').toLowerCase())
+              trade.week === currentWeek &&
+              isPendingCommittedTrade(trade)
             )
-          : null;
+          : null) || pendingTrade;
+        // A committed match makes the piece unavailable for another selection,
+        // but it does not retire the piece. Rebuild the selected line from its
+        // authoritative trade row if an earlier load cleared the profile metadata.
         if (committedTrade && (
+          profile.status === 'inactive' ||
+          !selectedLine?.ticker ||
           selectedLine.playBoxStatus !== 'committed' ||
           selectedLine.placedTradeId !== committedTrade.id ||
           String(profile.selectionResolution?.status || '').toLowerCase() !== 'committed'
         )) {
+          const repairedLine = {
+            ...(selectedLine || {}),
+            ticker: committedTrade.ticker,
+            event: committedTrade.event || committedTrade.matchup || selectedLine?.event || '',
+            team: committedTrade.team || selectedLine?.team || '',
+            opponent: committedTrade.opponent || selectedLine?.opponent || '',
+            league: committedTrade.league || selectedLine?.league || '',
+            line: committedTrade.line ?? selectedLine?.line ?? null,
+            side: committedTrade.side || selectedLine?.side || '',
+            gameTime: committedTrade.gameTime || selectedLine?.gameTime || null,
+            occurrenceTime: committedTrade.occurrenceTime || selectedLine?.occurrenceTime || null,
+            closeTime: committedTrade.closeTime || selectedLine?.closeTime || null,
+            expectedExpiration: committedTrade.expectedExpiration || selectedLine?.expectedExpiration || null,
+            week: committedTrade.week || currentWeek,
+            sourceRecordId: committedTrade.sourceRecordId || selectedLine?.sourceRecordId || null,
+            placedTradeId: committedTrade.id,
+            playBoxStatus: 'committed',
+          };
           const repaired = await updateSeasonProfile(root, profile.id, {
-            selectedLines: [{
-              ...selectedLine,
-              sourceRecordId: committedTrade.sourceRecordId || selectedLine.sourceRecordId || null,
-              placedTradeId: committedTrade.id,
-              playBoxStatus: 'committed',
-            }],
+            status: 'active',
+            activePlayer: false,
+            nextScheduledWeek: committedTrade.week || currentWeek,
+            selectedLines: [repairedLine],
             selectionResolution: {
               ...(profile.selectionResolution || {}),
               status: 'committed',
-              phase: 'legacy-trade-reconciled',
+              phase: 'committed-trade-reconciled',
               resolvedAt: committedTrade.timestamp || new Date().toISOString(),
-              week: currentWeek,
+              week: committedTrade.week || currentWeek,
               selectedGames: 1,
-              message: 'Existing open trade linked to this season piece; awaiting settlement.',
+              message: 'Committed match restored from its season trade record; awaiting settlement.',
             },
           });
+          await removeInactivePiece(root, profile.id);
           nextProfiles = nextProfiles.map((item) => item.id === repaired.id ? repaired : item);
           profile = repaired;
+          selectedLine = repairedLine;
         }
         const hasResolvedWin = profileTrades.some((trade) => trade.outcome === 'won' || (trade.resolutionStatus === 'resolved' && trade.walletReturnConfirmed === true));
-        if (profile.activePlayer !== false && profileTrades.some(isLoss)) {
+        if (!pendingTrade && profile.activePlayer !== false && profileTrades.some(isLoss)) {
           const updated = await updateSeasonProfile(root, profile.id, {
             activePlayer: false, status: 'inactive', selectedLines: [],
             currentWorth: confirmedWalletReturns(profileTrades),
@@ -148,7 +181,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
           await archiveInactivePiece(root, updated, profileTrades, updated.inactiveReason);
           setInactivePieces(await readInactivePieces(root));
           nextProfiles = nextProfiles.map((p) => p.id === updated.id ? updated : p);
-        } else if (!hasResolvedWin && profile.nextScheduledWeek !== 'week1') {
+        } else if (!pendingTrade && !committedTrade && !hasResolvedWin && profile.nextScheduledWeek !== 'week1' && profile.status !== 'reserve') {
           const selectedLines = (profile.selectedLines || []).map((line) => ({ ...line, week: 'week1' }));
           const reset = await updateSeasonProfile(root, profile.id, {
             nextScheduledWeek: 'week1',
@@ -164,16 +197,19 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
         const normalizedQueue = queue.map((item) => firstWeekProfiles.has(item.profileId) ? { ...item, week: 'week1' } : item);
         if (normalizedQueue.some((item, index) => item !== queue[index])) await writePlayBox(root, normalizedQueue);
       }
-      // Reconcile legacy inactive snapshots to earnings only; the original allocation is not current worth.
-      for (const profile of nextProfiles.filter((item) => item.activePlayer === false)) {
+      // Only explicitly inactive/split pieces belong in the retired archive.
+      // activePlayer=false is also used to lock a piece while its committed match
+      // is pending, so it must never be treated as a retirement signal.
+      for (const profile of nextProfiles.filter((item) => ['inactive', 'split'].includes(String(item.status || '').toLowerCase()))) {
         const profileTrades = map[profile.id] || [];
         const earnedWorth = confirmedWalletReturns(profileTrades);
         const corrected = await updateSeasonProfile(root, profile.id, {
           currentWorth: earnedWorth,
-          selectedLines: [],
-          status: profile.status === 'split' ? 'split' : 'inactive',
+          status: profile.status,
         });
-        await archiveInactivePiece(root, corrected, profileTrades, corrected.inactiveReason || 'Retired after a losing result.');
+        if (profile.status === 'inactive') {
+          await archiveInactivePiece(root, corrected, profileTrades, corrected.inactiveReason || 'Retired after a losing result.');
+        }
       }
       setInactivePieces(await readInactivePieces(root));
       setProfiles(nextProfiles);
@@ -183,11 +219,11 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
 
   useEffect(() => { load(); }, [root, refreshKey]);
 
-  const activePieces = useMemo(() => profiles.filter((profile) => profile.activePlayer !== false && String(profile.status || 'active').toLowerCase() === 'active').map((profile) => {
+  const activePieces = useMemo(() => profiles.filter((profile) => String(profile.status || 'active').toLowerCase() === 'active').map((profile) => {
     const trades = tradesByPiece[profile.id] || [];
     const walletReturned = confirmedWalletReturns(trades);
     const currentWorth = walletReturned;
-    return { ...profile, trades, earnings: currentWorth, walletReturned, currentWorth };
+    return { ...profile, pendingCommitment: profile.activePlayer === false && profile.selectedLines?.some((line) => line?.ticker && line.playBoxStatus === 'committed'), trades, earnings: currentWorth, walletReturned, currentWorth };
   }), [profiles, tradesByPiece]);
 
   const reservedPieces = useMemo(() => profiles.filter((profile) => profile.status === 'reserve').map((profile) => {
@@ -196,7 +232,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
     return { ...profile, activePlayer: false, trades, earnings: walletReturned, walletReturned, currentWorth: walletReturned };
   }), [profiles, tradesByPiece]);
 
-  const retiredPieces = useMemo(() => inactivePieces.map((piece) => {
+  const retiredPieces = useMemo(() => inactivePieces.filter((piece) => !profiles.some((profile) => profile.id === piece.id && ['active', 'reserve'].includes(String(profile.status || '').toLowerCase()))).map((piece) => {
     const trades = tradesByPiece[piece.id] || [];
     const earned = confirmedWalletReturns(trades);
     return { ...piece, activePlayer: false, status: 'inactive', currentWorth: earned, earnings: earned, trades };
@@ -205,7 +241,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
   const allPieces = useMemo(() => [...activePieces, ...reservedPieces, ...retiredPieces], [activePieces, reservedPieces, retiredPieces]);
   const visiblePieces = useMemo(() => {
     let rows = allPieces.filter((p) => !hiddenIds.includes(p.id));
-    if (filter === 'active') rows = rows.filter((p) => p.activePlayer !== false);
+    if (filter === 'active') rows = rows.filter((p) => ['active'].includes(String(p.status || 'active').toLowerCase()));
     if (filter === 'winners') rows = rows.filter((p) => p.earnings > 0).sort((a,b) => b.earnings - a.earnings).slice(0,5);
     return rows;
   }, [allPieces, filter, hiddenIds]);
@@ -259,11 +295,11 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
     </section>
     <section className="panel game-day-schedule">
       <div className="panel-heading"><div><h2>Next scheduled week</h2><p>Only records linked to their own season piece appear here.</p></div><CalendarDays size={18}/></div>
-      {visiblePieces.filter((p) => p.activePlayer !== false).map((piece) => {
+      {visiblePieces.filter((p) => String(p.status || 'active').toLowerCase() === 'active').map((piece) => {
         const matches = piece.trades.filter((trade) => trade.week === (piece.nextScheduledWeek || 'week1'));
         return <div className="game-day-schedule-piece" key={piece.id}><div><b>{piece.name}</b><small>{piece.nextScheduledWeek || 'week1'}</small></div>{matches.length ? matches.map((trade) => <div className="game-day-match" key={trade.id}><b>{trade.matchup}</b><span>{[trade.market, trade.side, trade.status, trade.buyoutArrow ? 'BUYOUT ' + trade.buyoutArrow : '', trade.buyoutSignal ? '! ' + String(trade.buyoutSignal).toUpperCase() + ' · ' + (trade.slowPaceExplanation || 'Pacing review pending') : '', ...formatScheduleTimes(trade)].filter(Boolean).join(' · ')}</span></div>) : piece.selectedLines?.[0] ? <div className="game-day-match"><b>{piece.selectedLines[0].team || piece.selectedLines[0].event || piece.selectedLines[0].ticker}</b><span>{[piece.selectedLines[0].league, piece.selectedLines[0].line, piece.selectedLines[0].side, ...formatScheduleTimes(piece.selectedLines[0]), piece.selectedLines[0].playBoxStatus === 'in-play-box' ? 'IN PLAY BOX' : piece.selectedLines[0].playBoxStatus === 'committed' || String(piece.selectionResolution?.status || '').toLowerCase() === 'committed' ? (piece.paperMode === true ? 'PAPER POSITION · AWAITING SETTLEMENT' : 'LIVE ORDER · AWAITING RESOLUTION') : 'SELECTED · NOT COMMITTED'].filter(Boolean).join(' · ')}</span></div> : <span className="game-day-no-matches">No records assigned to this piece for this week yet.</span>}</div>;
       })}
-      {!visiblePieces.some((p) => p.activePlayer !== false) && <div className="empty-state"><Users size={22}/><b>No active pieces in this view</b></div>}
+      {!visiblePieces.some((p) => String(p.status || 'active').toLowerCase() === 'active') && <div className="empty-state"><Users size={22}/><b>No active pieces in this view</b></div>}
     </section>
     <section className="panel game-day-earnings">
       <div className="panel-heading"><div><h2>Earnings</h2><p>Current worth for each season piece, including settled payouts</p></div></div>
