@@ -1,60 +1,22 @@
-import React, { useEffect, useState } from 'react';
-import { History, RefreshCw } from 'lucide-react';
-import { readAllRecords } from '../lib/dataModel';
-
-export default function PredictionHistory({ dataFolder, refreshKey }) {
-  const [records, setRecords] = useState([]);
-  const [error, setError] = useState('');
-  async function load() {
-    if (!dataFolder?.handle) { setRecords([]); return; }
-    try { setError(''); setRecords(await readAllRecords(dataFolder.handle)); }
-    catch (e) { setError(e.message || 'Could not load prediction history'); }
-  }
-  useEffect(() => { load(); }, [dataFolder, refreshKey]);
-  return <div className="page-shell">
-    <div className="page-heading">
-      <div><div className="eyebrow">ARCHIVE</div><h1>Prediction History</h1><p>Scanner-qualified candidates, final matchup interrogations, and recorded predictions.</p></div>
-      <button className="secondary-btn" onClick={load}><RefreshCw size={14}/> Refresh</button>
-    </div>
-    {error && <div className="notice error-notice"><b>{error}</b></div>}
-    {!records.length ? <div className="empty-state panel"><History size={22}/><b>No prediction history yet</b><span>Qualified candidates and recorded predictions will appear here.</span></div> :
-      <section className="panel">
-        <div className="table-wrap"><table>
-          <thead><tr><th>DATE</th><th>PIECE</th><th>MATCHUP</th><th>MARKET</th><th>SIDE</th><th>BASELINE</th><th>FINAL REVIEW</th><th>MOTIVATION</th><th>MATCHUP NOTES</th><th>STATUS</th></tr></thead>
-          <tbody>{records.map((r) => <tr key={r.id}>
-            <td>{r.timestamp ? new Date(r.timestamp).toLocaleString() : '—'}</td>
-            <td>{r.seasonPieceId || '—'}</td>
-            <td>{r.matchup || '—'}</td>
-            <td>{r.market || '—'}</td>
-            <td>{r.side || '—'}</td>
-            <td>{r.modelProbability == null ? (r.probability == null ? '—' : r.probability + '%') : Math.round(Number(r.modelProbability) * 100) + '%'}</td>
-            <td>{r.finalVerdict ? <span className="status-pill">{r.finalVerdict}{r.finalSideProbability == null ? '' : ' · side ' + Math.round(Number(r.finalSideProbability) * 100) + '%'}</span> : 'Not interrogated'}</td>
-            <td>{r.motivationAssessment || r.finalInterrogation?.interrogation?.motivationAssessment
-              ? <div style={{minWidth:220,maxWidth:340,whiteSpace:'normal'}}>
-                  <b>{Number(r.motivationAdjustmentPoints ?? r.finalInterrogation?.interrogation?.motivationAdjustmentPoints ?? 0) > 0 ? '+' : ''}{Number(r.motivationAdjustmentPoints ?? r.finalInterrogation?.interrogation?.motivationAdjustmentPoints ?? 0)} pp</b>
-                  <p>{r.motivationAssessment || r.finalInterrogation?.interrogation?.motivationAssessment}</p>
-                </div>
-              : 'Not recorded'}</td>
-            <td>{r.finalInterrogation?.interrogation ? <details><summary>{String(r.side || '').toUpperCase() === 'NO' ? 'View opposing offense review' : 'View defense / injury review'}</summary><div style={{minWidth:260,maxWidth:420,whiteSpace:'normal'}}>
-              <b>Motivation:</b> {r.finalInterrogation.interrogation.motivationAssessment || 'Not recorded'}
-              {String(r.side || '').toUpperCase() === 'NO' ? <>
-                <p><b>Opposing offense:</b> {r.finalInterrogation.interrogation.opposingOffenseAssessment || 'Not supplied'}</p>
-                <p><b>Opposing offensive injuries:</b> {(r.finalInterrogation.interrogation.opposingOffenseInjuries || []).join('; ') || 'None verified / not supplied'}</p>
-                <p><b>Opposing offensive availability:</b> {r.finalInterrogation.interrogation.opposingOffenseAvailability || 'Not verified'}</p>
-              </> : <>
-                <p><b>Defense:</b> {r.finalInterrogation.interrogation.defensiveAssessment || 'Not supplied'}</p>
-                <p><b>Opponent points allowed:</b> {r.finalInterrogation.evidence?.opponentDefense?.defense?.seasonPointsAllowed == null ? 'Unavailable' : Number(r.finalInterrogation.evidence.opponentDefense.defense.seasonPointsAllowed).toFixed(1) + ' season / ' + (r.finalInterrogation.evidence.opponentDefense.defense.recentPointsAllowed == null ? 'N/A' : Number(r.finalInterrogation.evidence.opponentDefense.defense.recentPointsAllowed).toFixed(1) + ' recent 10') + ' · sample ' + r.finalInterrogation.evidence.opponentDefense.defense.gamesSampled}</p>
-                <p><b>Defensive injuries:</b> {(r.finalInterrogation.interrogation.defensiveInjuries || []).join('; ') || (r.finalInterrogation.evidence?.opponentDefense?.injuries || []).map((item) => item.player + ' (' + item.status + ')').join('; ') || 'None reported'}</p>
-                <p><b>Offensive availability:</b> {r.finalInterrogation.interrogation.offensiveAvailability || 'Not supplied'}</p>
-              </>}
-              <p><b>Reasoning:</b> {(r.finalInterrogation.interrogation.reasoning || []).join(' ')}</p>
-              <p><b>Risks:</b> {(r.finalInterrogation.interrogation.risks || []).join(' ') || 'None reported'}</p>
-              <p><b>Missing data:</b> {(r.finalInterrogation.interrogation.missingData || []).join(' ') || 'None reported'}</p>
-            </div></details> : '—'}</td>
-            <td><span className="status-pill">{r.status || 'open'}</span></td>
-          </tr>)}</tbody>
-        </table></div>
-        <div className="table-foot"><span>Qualified candidates are review records, not placed trades.</span><span>{records.length} entries</span></div>
-      </section>}
-  </div>;
+import React, { useEffect, useMemo, useState } from 'react';
+import { History, RefreshCw, PlusCircle } from 'lucide-react';
+import { readAllRecords, listSeasonProfiles } from '../lib/dataModel';
+import { readCache } from '../lib/marketCache';
+const TEAM_TOTAL=/^KX([A-Z0-9]+?)TEAMTOTAL-/;
+const MONEYLINE=/^KX(NFL|NBA|MLB)GAME-/;
+const teamOf=m=>{const s=String(m?.subtitle||m?.title||'').replace(/^Will\\s+(?:the\\s+)?/i,'');const x=s.match(/^(.+?)\\s+over\\s+[\\d.]+/i);return (x?x[1]:s.replace(/\\s+(?:wins|to win|win)$/i,'')).trim();};
+const eventOf=m=>String(m?.eventTicker||m?.ticker||'').replace(/^KX[A-Z0-9]+?-/,'').split('-')[0];
+const cents=v=>v==null||!Number.isFinite(Number(v))?'—':Math.round(Number(v)*100)+'¢';
+function bucket(iso){const ms=Date.parse(iso||'');if(!Number.isFinite(ms))return{key:'unknown',label:'Expected resolution unavailable',sort:Infinity};const d=new Date(ms),s=new Date(d);s.setMinutes(0,0,0);s.setHours(Math.floor(s.getHours()/4)*4);const e=new Date(s.getTime()+14400000);const t=x=>x.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});return{key:s.toISOString(),label:s.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'})+' · '+t(s)+'–'+t(e),sort:s.getTime()};}
+export default function PredictionHistory({dataFolder,refreshKey,onQueueSelection,onActivity}){
+ const [records,setRecords]=useState([]),[markets,setMarkets]=useState([]),[profiles,setProfiles]=useState([]),[positions,setPositions]=useState({}),[sides,setSides]=useState({}),[busyId,setBusyId]=useState(''),[error,setError]=useState('');
+ async function load(){if(!dataFolder?.handle){setRecords([]);setMarkets([]);setProfiles([]);return;}try{setError('');const [r,c,p]=await Promise.all([readAllRecords(dataFolder.handle),readCache(dataFolder.handle),listSeasonProfiles(dataFolder.handle)]);setRecords(r.filter(x=>x.isQualifiedCandidate||String(x.id||'').startsWith('qualified-')));setMarkets(c.markets||[]);setProfiles(p||[]);}catch(e){setError(e.message||'Could not load records');}}
+ useEffect(()=>{load();},[dataFolder,refreshKey]);
+ const marketByTicker=useMemo(()=>new Map(markets.map(m=>[m.ticker,m])),[markets]);
+ const groups=useMemo(()=>{const rows=records.map(record=>{const source=marketByTicker.get(record.ticker);const end=record.expectedExpiration||source?.expectedExpiration||source?.latestExpiration||record.closeTime||source?.closeTime||'';const b=bucket(end);const start=record.gameTime||record.occurrenceTime||source?.occurrenceTime||'';let ladder=source?[source]:[];if(source&&TEAM_TOTAL.test(source.ticker||'')){const ev=eventOf(source),team=teamOf(source).toLowerCase();ladder=markets.filter(m=>TEAM_TOTAL.test(m.ticker||'')&&eventOf(m)===ev&&teamOf(m).toLowerCase()===team);}ladder.sort((a,b)=>Number(a.floorStrike??String(a.subtitle||a.title||'').match(/over\\s+([\\d.]+)/i)?.[1]??0)-Number(b.floorStrike??String(b.subtitle||b.title||'').match(/over\\s+([\\d.]+)/i)?.[1]??0));return{record,source,ladder,index:Math.max(0,ladder.findIndex(x=>x.ticker===record.ticker)),start,bucket:b};});rows.sort((a,b)=>a.bucket.sort-b.bucket.sort||(Date.parse(a.start)||Infinity)-(Date.parse(b.start)||Infinity)||String(a.record.id).localeCompare(String(b.record.id)));const out=[];for(const row of rows){let g=out.find(x=>x.key===row.bucket.key);if(!g){g={...row.bucket,rows:[]};out.push(g);}g.rows.push(row);}return out;},[records,markets,marketByTicker]);
+ async function queue(row){const {record,source,ladder}=row;const profile=profiles.find(x=>x.id===record.seasonPieceId);if(!profile){setError('The season piece associated with this record could not be found.');return;}const i=positions[record.id]??row.index,line=ladder[Math.max(0,Math.min(i,ladder.length-1))]||source;if(!line){setError('Selected contract is missing from market cache. Refresh Market Scanner.');return;}const side=sides[record.id]||String(record.side||'YES').toUpperCase(),ask=side==='NO'?line.noAsk:line.yesAsk;if(ask==null){setError('Selected side has no executable ask.');return;}setBusyId(record.id);setError('');try{const raw=Number(record.finalSideProbability??record.modelProbability??record.probability);const probability=raw>1?raw/100:raw;const selected={predictionKey:record.predictionKey||null,ticker:line.ticker,event:line.eventTicker||source?.eventTicker||line.ticker,team:record.team||teamOf(source||line),opponent:record.opponent||'',league:record.league||((String(line.ticker).match(TEAM_TOTAL)||String(line.ticker).match(MONEYLINE)||[])[1]||''),line:line.floorStrike??record.line??null,side,gameTime:record.gameTime||record.occurrenceTime||source?.occurrenceTime||null,occurrenceTime:record.gameTime||record.occurrenceTime||source?.occurrenceTime||null,closeTime:line.closeTime||null,expectedExpiration:line.expectedExpiration||null,market:line.title||record.market,matchup:record.matchup,price:Number(ask)*100,probability,modelProbability:probability,marketProbability:Number(ask),finalInterrogation:record.finalInterrogation||null,source:'records-ladder',sourceRecordId:record.id};await onQueueSelection?.(profile,selected);onActivity?.('RECORD_LADDER_QUEUED',record.matchup+' · '+side+' · '+line.ticker);}catch(e){setError(e.message||'Could not queue position');}finally{setBusyId('');}}
+ return <div className="page-shell"><div className="page-heading"><div><div className="eyebrow">ARCHIVE</div><h1>Records</h1><p>Each qualified record has its own ladder and saved rung. Adjust the slider and choose YES or NO to stage a position.</p></div><button className="secondary-btn" onClick={load}><RefreshCw size={14}/> Refresh</button></div>
+ {error&&<div className="notice error-notice"><b>{error}</b></div>}
+ {!records.length?<div className="empty-state panel"><History size={22}/><b>No qualified records yet</b><span>Qualified candidates will appear here.</span></div>:<div style={{display:'grid',gap:16}}>{groups.map(g=><section className="panel" key={g.key}><div className="panel-heading"><div><h2>{g.label}</h2><p>{g.rows.length} ladder{g.rows.length===1?'':'s'} · expected-resolution window</p></div></div><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,420px),1fr))',gap:12}}>{g.rows.map(row=>{const {record,ladder,source}=row,i=positions[record.id]??row.index,selected=ladder[Math.max(0,Math.min(i,ladder.length-1))]||source,side=sides[record.id]||String(record.side||'YES').toUpperCase(),raw=Number(record.finalSideProbability??record.modelProbability??record.probability),p=raw>1?raw/100:raw;return <article className="panel" key={record.id} style={{padding:14,minWidth:0}}><div style={{display:'flex',justifyContent:'space-between',gap:10}}><div><b>{record.matchup||record.market||record.ticker}</b><small style={{display:'block',marginTop:4,opacity:.75}}>Game start: {row.start?new Date(row.start).toLocaleString():'Unavailable'}</small><small style={{display:'block',opacity:.75}}>Saved rung: {record.line??'Moneyline'} · {record.side||'YES'} · {record.finalVerdict||record.status||'Review'}</small></div><span className="status-pill">{record.league||((String(record.ticker).match(TEAM_TOTAL)||String(record.ticker).match(MONEYLINE)||[])[1]||'Market')}</span></div><div style={{marginTop:14}}><div style={{display:'flex',justifyContent:'space-between'}}><b>Selected position</b><strong>{selected?.line??selected?.floorStrike??record.line??'Moneyline'}</strong></div><input type="range" min="0" max={Math.max(0,ladder.length-1)} step="1" value={Math.max(0,Math.min(i,ladder.length-1))} disabled={ladder.length<2} onChange={e=>setPositions(old=>({...old,[record.id]:Number(e.target.value)}))} style={{width:'100%',margin:'12px 0'}}/><small style={{display:'block',opacity:.7}}>{ladder[0]?.line??record.line??'Moneyline'} – {ladder[ladder.length-1]?.line??record.line??'Moneyline'} · {ladder.length} rung{ladder.length===1?'':'s'}</small></div><div style={{display:'flex',gap:8,marginTop:12}}><button type="button" className={side==='YES'?'primary-btn':'secondary-btn'} aria-pressed={side==='YES'} onClick={()=>setSides(old=>({...old,[record.id]:'YES'}))}>YES · {cents(selected?.yesAsk)}</button><button type="button" className={side==='NO'?'primary-btn':'secondary-btn'} aria-pressed={side==='NO'} onClick={()=>setSides(old=>({...old,[record.id]:'NO'}))}>NO · {cents(selected?.noAsk)}</button></div><div style={{display:'flex',justifyContent:'space-between',gap:8,alignItems:'center',marginTop:12}}><small>Model {Number.isFinite(p)?Math.round(p*100)+'%':'—'} · Market {cents(side==='NO'?selected?.noAsk:selected?.yesAsk)}</small><button className="secondary-btn" disabled={!onQueueSelection||busyId===record.id||!profiles.some(x=>x.id===record.seasonPieceId)} onClick={()=>queue(row)}><PlusCircle size={14}/>{busyId===record.id?'Queuing…':'Queue position'}</button></div>{record.finalInterrogation?.interrogation&&<details style={{marginTop:10}}><summary>Final interrogation details</summary><p>{record.finalInterrogation.interrogation.motivationAssessment||'No motivation assessment.'}</p><p>{(record.finalInterrogation.interrogation.reasoning||[]).join(' ')}</p></details>}</article>;})}</div></section>)}</div>}
+ <div className="table-foot"><span>Duplicate records remain separate ladders; each slider starts at its own saved ticker.</span><span>{records.length} ladders</span></div></div>;
 }
