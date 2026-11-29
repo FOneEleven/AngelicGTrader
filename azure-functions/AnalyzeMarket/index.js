@@ -102,7 +102,7 @@ GAME-WINNER MONEYLINE STRATEGY:
 - A YES contract means the named team wins; NO means the named team does not win.
 - Account for uncertainty, overtime, and sport-specific tie rules. Do not claim certainty.
 - Return an independent probabilityYes from 0 to 1 and explain evidence, risks, and missing data.
-` : ${isMLB ? `
+` : isMLB ? `
 MLB STRATEGY — STRICT NO-ONLY TEAM RUN TOTALS:
 - This is not a moneyline or game-total analysis. Evaluate only the named team's runs against this exact team-run threshold.
 - AngelicGTrader takes NO only. Never recommend YES. If NO does not meet every requirement, return NO_BET.
@@ -206,7 +206,8 @@ async function analyzeMarketHandler(context, req) {
         league: market.league || '',
         team: market.team || teamStats.name || '',
         opponent: market.opponent || opponentStats?.name || '',
-        line,
+        line: isMoneyline ? null : line,
+        marketType: isMoneyline ? 'moneyline' : 'team-total',
         yesAsk,
         noAsk,
         closesAt: market.closeTime || market.closesAt || null,
@@ -219,8 +220,8 @@ async function analyzeMarketHandler(context, req) {
       baselinePrediction,
       pieceInstruction: pieceInstruction || null,
       analysisInstructions: {
-        objective: isMLB ? 'Estimate probability of the team scoring OVER the exact run threshold; NO-only decision.' : 'Independent probability estimation',
-        focus: isMLB
+        objective: isMoneyline ? 'Estimate probability that the named team wins the game, independent of the market price.' : isMLB ? 'Estimate probability of the team scoring OVER the exact run threshold; NO-only decision.' : 'Independent probability estimation',
+        focus: isMoneyline ? ['team strength', 'opponent strength', 'recent performance', 'scoring and defensive matchup', 'game context and uncertainty'] : isMLB
           ? ['team runs distribution', 'season and recent hitting', 'opponent pitching and run prevention', 'probable starting pitcher', 'venue and game-time weather', 'rainout exclusion', 'conservative NO value']
           : ['upset opportunities', 'team scoring thresholds', 'historical performance required', 'undervalued NO contracts', 'recent versus season performance'],
       },
