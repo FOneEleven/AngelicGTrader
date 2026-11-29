@@ -190,13 +190,19 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
     return { ...profile, trades, earnings: currentWorth, walletReturned, currentWorth };
   }), [profiles, tradesByPiece]);
 
+  const reservedPieces = useMemo(() => profiles.filter((profile) => profile.status === 'reserve').map((profile) => {
+    const trades = tradesByPiece[profile.id] || [];
+    const walletReturned = confirmedWalletReturns(trades);
+    return { ...profile, activePlayer: false, trades, earnings: walletReturned, walletReturned, currentWorth: walletReturned };
+  }), [profiles, tradesByPiece]);
+
   const retiredPieces = useMemo(() => inactivePieces.map((piece) => {
     const trades = tradesByPiece[piece.id] || [];
     const earned = confirmedWalletReturns(trades);
     return { ...piece, activePlayer: false, status: 'inactive', currentWorth: earned, earnings: earned, trades };
   }), [inactivePieces, tradesByPiece]);
 
-  const allPieces = useMemo(() => [...activePieces, ...retiredPieces], [activePieces, retiredPieces]);
+  const allPieces = useMemo(() => [...activePieces, ...reservedPieces, ...retiredPieces], [activePieces, reservedPieces, retiredPieces]);
   const visiblePieces = useMemo(() => {
     let rows = allPieces.filter((p) => !hiddenIds.includes(p.id));
     if (filter === 'active') rows = rows.filter((p) => p.activePlayer !== false);
