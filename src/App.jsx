@@ -516,13 +516,14 @@ export default function App() {
           const key = String(trade.ticker) + '|' + side;
           const previous = buyoutState[key] || {};
           const delta = previous.buyoutQuote == null ? 0 : buyoutQuote - Number(previous.buyoutQuote);
-          const changePoints = Math.abs(delta) > 0.0001 ? delta * 100 : Number(previous.changePoints) || 0;
+          const deltaPoints = delta * 100;
+          const changePoints = Math.abs(deltaPoints) > 0.0001 ? deltaPoints : Number(previous.changePoints) || 0;
           const arrow = delta > 0.0001 ? '↑' : delta < -0.0001 ? '↓' : (previous.arrow || '→');
           const probabilityRaw = trade.finalSideProbability ?? trade.modelProbability ?? trade.probability;
           const probability = probabilityRaw == null ? null : (Number(probabilityRaw) > 1 ? Number(probabilityRaw) / 100 : Number(probabilityRaw));
           const highProbability = Number.isFinite(probability) && probability >= 0.95;
-          const signal = highProbability && payoutMultiple >= 1.03 && changePoints >= 5
-            ? (changePoints >= 6 ? 'alert' : 'warning') : '';
+          const signal = highProbability && payoutMultiple >= 1.03 && deltaPoints >= 5
+            ? (deltaPoints >= 6 ? 'alert' : 'warning') : '';
           const previousSignalAt = Date.parse(previous.lastSignalAt || '');
           const previousSignalFresh = Number.isFinite(previousSignalAt) && Date.now() - previousSignalAt < 2 * 60 * 60 * 1000;
           const updatedMetadata = {
