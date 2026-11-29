@@ -841,7 +841,6 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             const probabilityPass = probability != null && probability >= probabilityFloor;
             const lineResult = moneylineRecordCandidate ? 'MONEY-LINE RECORD · model probability ≥90% and above market ask'
               : candidate ? (nflNoWeatherReview && probability < probabilityFloor ? 'QUALIFIED FOR WEATHER-AWARE NO REVIEW (baseline below floor; final weather/QB adjustment pending)' : 'QUALIFIED')
-              : moneylineRecordCandidate ? 'MONEY-LINE RECORD · probability passed; regular payout failed; payout is 1.03×–1.06×'
               : ask == null ? 'ask unavailable'
               : !probabilityPass ? 'probability below floor'
               : !payoutPass ? 'payout below minimum; continuing scan'
