@@ -6,6 +6,9 @@ const { app } = require('@azure/functions');
 const KALSHI_BASE = 'https://api.elections.kalshi.com/trade-api/v2';
 
 const PRIORITY_SERIES = [
+  'KXNFLGAME',
+  'KXNBAGAME',
+  'KXMLBGAME',
   'KXNFLTEAMTOTAL',
   'KXMLBTEAMTOTAL',
   'KXNBATEAMTOTAL',
@@ -29,8 +32,10 @@ async function fetchSeries(seriesTicker) {
 }
 
 function leagueOf(ticker = '') {
-  const m = ticker.match(/^KX([A-Z0-9]+?)TEAMTOTAL-/);
-  return m ? m[1] : 'OTHER';
+  const total = ticker.match(/^KX([A-Z0-9]+?)TEAMTOTAL-/);
+  if (total) return total[1];
+  const game = ticker.match(/^KX(NFL|NBA|MLB)GAME-/);
+  return game ? game[1] : 'OTHER';
 }
 
 function normalizeMarket(m) {
