@@ -574,6 +574,7 @@ export default function App() {
             }
           } catch (error) { console.warn('Buyout alert pacing interrogation failed:', error); }
           const severity = signal === 'alert' ? 'alert' : 'warning';
+          changed = true;
           const changeText = (changePoints >= 0 ? '+' : '') + changePoints.toFixed(1) + ' pts';
           await addNotification(root, {
             type: 'buyout', severity,
