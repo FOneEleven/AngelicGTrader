@@ -106,7 +106,7 @@ function analysisKey(market, stats) {
   });
 }
 
-export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQueueSelection, onScanResolved, onAnalyzePiece, autoPlayActive = false }) {
+export default function AIPredictions({ dataFolder, onActivity, onNavigate, scanRequest, onQueueSelection, onScanResolved, onAnalyzePiece, autoPlayActive = false }) {
   const [markets, setMarkets] = useState([]);
   const [marketsLoaded, setMarketsLoaded] = useState(false);
   const [trades, setTrades] = useState([]);
@@ -184,6 +184,32 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
   useEffect(() => {
     if (root && debugEntries.length) persistDebugEntries().catch((error) => console.warn('Could not persist AI logs:', error));
   }, [root, debugEntries]);
+  
+  // Mirror every state transition shown in Active piece activity into Debug details.
+  useEffect(() => {
+    if (!root || !seasonProfile) return;
+    const resolution = seasonProfile.selectionResolution || {};
+    const selected = seasonProfile.selectedLines || [];
+    const detail = [
+      'PIECE ACTIVITY',
+      'piece=' + (seasonProfile.name || seasonProfile.id),
+      'week=' + week,
+      'phase=' + (batchStatus.phase || 'idle'),
+      'status=' + (batchStatus.message || 'waiting'),
+      'progress=' + (progress || 'none'),
+      'batch=' + (batchStatus.batch || 0) + '/' + (batchStatus.total || 0),
+      'ladders=' + (batchStatus.ladders || 0),
+      'lines=' + (batchStatus.lines || 0),
+      'pieceState=' + (seasonProfile.activePlayer === false ? 'inactive' : 'active'),
+      'selection=' + (resolution.status || 'none'),
+      'selectedLines=' + selected.length,
+      'quotaFilled=' + (pieceQuotaFilled ? 'yes' : 'no'),
+      'autoRetry=' + (autoRetryAt ? new Date(autoRetryAt).toISOString() : 'none')
+    ].join(' · ');
+    updateDebugEntries((old) => old[old.length - 1]?.message === detail
+      ? old
+      : [...old, { time: new Date().toLocaleTimeString(), message: detail }]);
+  }, [root, seasonProfile?.id, seasonProfile?.name, seasonProfile?.activePlayer, seasonProfile?.selectionResolution?.status, seasonProfile?.selectedLines?.length, week, batchStatus.phase, batchStatus.message, batchStatus.batch, batchStatus.total, batchStatus.ladders, batchStatus.lines, progress, pieceQuotaFilled, autoRetryAt]);
 
   useEffect(() => {
     if (!/\{\d+\}$/.test(progress)) return undefined;
@@ -1054,6 +1080,10 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
     } catch (e) { setError(e.message || 'Could not remove record'); }
     finally { setBusy(false); }
   }
+  const selectableSeasonProfiles = seasonProfiles.filter((profile) =>
+    profile.activePlayer !== false && !profile.selectedLines?.some((line) => line?.ticker)
+  );
+
   return (
     <div className="page-shell">
       <div className="page-heading">
@@ -1069,8 +1099,17 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
         <div style={{display:'grid',gridTemplateColumns:'minmax(240px, 42%) minmax(0, 1fr)',gap:14,alignItems:'stretch',overflow:'visible',marginBottom:16}}>
           <div className="piece-instruction-box" style={{width:'100%',minWidth:0,maxWidth:'100%',boxSizing:'border-box',overflow:'visible'}}>
             <label htmlFor="active-season-piece">Active season piece</label>
-            <select id="active-season-piece" value={selectedPieceId} onChange={(e) => { const id = e.target.value; const profile = seasonProfiles.find((item) => item.id === id); setSelectedPieceId(id); if (profile) { setSeasonProfile(profile); setSeason(profile.season); setPiecePrompt(profile.piecePrompt || profile.pieceMessages?.filter((item) => item.role === 'user').slice(-1)[0]?.content || ''); setStatsByKey({}); setStatsResolved(false); setAnalyses({}); setAnalysisErrors({}); setAutoRetryCount(0); setFinalProbabilities({}); handledScanRef.current = null; setBatchStatus({ phase: 'cache-read', message: 'Loading this piece and restoring its saved model analysis from metadata.', batch: 0, total: 0, ladders: 0, lines: 0 }); setProgress('Restoring saved metadata for ' + profile.name); } }}>{seasonProfiles.filter((profile) => profile.activePlayer !== false && !profile.selectedLines?.some((line) => line?.ticker)).map((profile) => <option key={profile.id} value={profile.id}>{profile.name} · {profile.selectionStrategy || "standard"}</option>)}</select>
+            <select id="active-season-piece" value={selectedPieceId} onChange={(e) => { const id = e.target.value; const profile = seasonProfiles.find((item) => item.id === id); setSelectedPieceId(id); if (profile) { setSeasonProfile(profile); setSeason(profile.season); setPiecePrompt(profile.piecePrompt || profile.pieceMessages?.filter((item) => item.role === 'user').slice(-1)[0]?.content || ''); setStatsByKey({}); setStatsResolved(false); setAnalyses({}); setAnalysisErrors({}); setAutoRetryCount(0); setFinalProbabilities({}); handledScanRef.current = null; setBatchStatus({ phase: 'cache-read', message: 'Loading this piece and restoring its saved model analysis from metadata.', batch: 0, total: 0, ladders: 0, lines: 0 }); setProgress('Restoring saved metadata for ' + profile.name); } }}>{selectableSeasonProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name} · {profile.selectionStrategy || "standard"}</option>)}</select>
             <div className="piece-instruction-current"><b>Saved piece instruction</b><span>{piecePrompt || 'No instruction saved. Open the piece avatar on Dashboard or Game Day to send it a message.'}</span></div>
+            {root && marketsLoaded && selectableSeasonProfiles.length === 0 && (
+              <div className="empty-state" style={{marginTop:12,padding:12}}>
+                <b>No active season piece is available for selection.</b>
+                <span>Create a new piece or manage existing pieces in Season Manager.</span>
+                <button type="button" className="secondary-btn" style={{marginTop:8,width:'100%',justifyContent:'center'}} onClick={() => onNavigate?.('Season Manager')}>
+                  Go to Season Manager
+                </button>
+              </div>
+            )}
             <button
               type="button"
               className="secondary-btn"
