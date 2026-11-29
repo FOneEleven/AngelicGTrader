@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BrainCircuit, ExternalLink, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
 import { readCache } from '../lib/marketCache';
+import { fetchAIPredictionMoneylines } from '../lib/kalshi';
 import { readSettings, appendTrade, readTrades, readAIPredictionSelections, deleteTrade, latestSeason, listSeasonProfiles, updateSeasonProfile, readSeasonTrades, confirmedWalletReturns, appendQualifiedCandidate, updateQualifiedCandidate, readDashboardRecords } from '../lib/dataModel';
 import { computePredictions } from '../lib/predictions';
 import { fetchTeamStatistics } from '../lib/sportsStats';
@@ -110,6 +111,7 @@ function analysisKey(market, stats) {
 
 export default function AIPredictions({ dataFolder, onActivity, onNavigate, scanRequest, onQueueSelection, onScanResolved, onAnalyzePiece, autoPlayActive = false }) {
   const [markets, setMarkets] = useState([]);
+  const [moneylineMarkets, setMoneylineMarkets] = useState([]);
   const [marketsLoaded, setMarketsLoaded] = useState(false);
   const [trades, setTrades] = useState([]);
   const [seasonProfile, setSeasonProfile] = useState(null);
@@ -231,9 +233,15 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
     if (!root) return;
     setMarketsLoaded(false);
     (async () => {
-      const cached = await readCache(root);
-      setMarkets(cached.markets);
+      const [cached, moneylineResult] = await Promise.all([
+        readCache(root),
+        fetchAIPredictionMoneylines().then((items) => ({ items })).catch((error) => ({ error })),
+      ]);
+      setMarkets(cached.markets || []);
+      setMoneylineMarkets(moneylineResult.items || []);
       setMarketsLoaded(true);
+      if (moneylineResult.error) updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'AI MONEYLINE FEED UNAVAILABLE · ' + (moneylineResult.error.message || String(moneylineResult.error)) + ' · team-total AI predictions remain available.' }]);
+      else updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'AI MONEYLINE FEED · loaded ' + (moneylineResult.items || []).length + ' open game-winner contracts directly for AI Predictions; not added to Live Market Scanner.' }]);
       setSelectedEntries(await readAIPredictionSelections(root));
       const settings = await readSettings(root);
       setPaperMode(!!settings.paperMode);
@@ -263,7 +271,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
   }, [root, season, week, scanRequest?.requestId]);
 
   const { predictions, moneylines } = useMemo(() => {
-    const filtered = computePredictions(markets);
+    const filtered = computePredictions([...markets, ...moneylineMarkets]);
     return {
       moneylines: filtered.moneylines,
       predictions: filtered.predictions.filter((p) =>
@@ -271,7 +279,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
         (!seasonProfile?.strategy || p.strategy === seasonProfile.strategy)
       ),
     };
-  }, [markets, selectedEntries, seasonProfile?.strategy]);
+  }, [markets, moneylineMarkets, selectedEntries, seasonProfile?.strategy]);
   const predictionDatasetSignature = JSON.stringify({ predictions: predictions.map((p) => ({ key: p.key, event: p.event, opponent: eventOpponent(markets, p.event, p.team), gameTime: p.occurrenceTime || p.gameTime || null, lines: p.lines.map((line) => [line.ticker, line.line, line.yesAsk, line.noAsk]), recommended: p.recommended?.ticker || null })), moneylines: moneylines.map((m) => [m.ticker, m.yesAsk, m.noAsk, m.occurrenceTime, m.expectedExpiration, m.closeTime]) });
   
   // Restore the completed ladder from the user's meta caches when returning to
