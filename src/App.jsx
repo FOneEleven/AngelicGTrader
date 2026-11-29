@@ -21,6 +21,7 @@ import { fetchSportsMarkets, submitKalshiOrders, fetchGameScoreResolutions, fetc
 import { fetchTeamStatistics } from './lib/sportsStats';
 import { fetchMLBTeamStatistics } from './lib/mlbStats';
 import { finalInterrogateCandidate } from './lib/finalInterrogation';
+import { teamStatsCacheKey, getCachedTeamStats, setCachedTeamStats } from './lib/teamStatsCache';
 
 const nav = [
   { label: 'Dashboard', icon: LayoutDashboard, group: 'WORKSPACE' },
@@ -559,9 +560,16 @@ export default function App() {
             const opponent = trade.opponent || '';
             const gameTime = trade.occurrenceTime || trade.gameTime || '';
             if (team && opponent && ['NFL', 'NBA', 'MLB'].includes(league)) {
-              const stats = league === 'MLB'
-                ? await fetchMLBTeamStatistics({ team, opponent, gameTime })
-                : await fetchTeamStatistics({ league, team, opponent, season: new Date().getFullYear(), seasonType: '2' });
+              const statsSeason = league === 'MLB' ? gameTime : new Date().getFullYear();
+              const statsKey = teamStatsCacheKey({ league, team, opponent, season: statsSeason, seasonType: '2' });
+              let statsEntry = await getCachedTeamStats(root, statsKey, 2 * 60 * 60 * 1000);
+              if (!statsEntry) {
+                const freshStats = league === 'MLB'
+                  ? await fetchMLBTeamStatistics({ team, opponent, gameTime })
+                  : await fetchTeamStatistics({ league, team, opponent, season: statsSeason, seasonType: '2' });
+                statsEntry = await setCachedTeamStats(root, statsKey, freshStats);
+              }
+              const stats = statsEntry?.data;
               if (stats?.team && stats?.opponent) {
                 const probabilityYes = side === 'YES' ? probability : 1 - probability;
                 const marketInput = {
