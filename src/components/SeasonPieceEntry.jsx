@@ -46,6 +46,8 @@ export default function SeasonPieceEntry({ profile, earnings = 0, onUpdate, onSt
   // A selection alone is not a commitment. Only a staged Play Box item or
   // an actually committed position should lock these controls.
   const selectionPending = inPlayBox || pendingResolution;
+  const isRetired = profile.status === 'inactive' || profile.status === 'split';
+  const isSelected = !isRetired && profile.status !== 'reserve' && profile.activePlayer === false;
   const messages = Array.isArray(profile.pieceMessages) ? profile.pieceMessages : [];
 
   async function sendMessage(event) {
@@ -68,9 +70,9 @@ export default function SeasonPieceEntry({ profile, earnings = 0, onUpdate, onSt
     onUpdate?.(profile, { riskByWorthCondition: { ...riskByCondition, [condition]: risk } });
   }
 
-  return <article className={`season-piece-card ${profile.activePlayer === false ? 'season-inactive' : ''} ${compact ? 'season-piece-card-compact' : ''}`}>
+  return <article className={`season-piece-card ${isRetired ? 'season-inactive' : ''} ${isSelected ? 'season-selected' : ''} ${compact ? 'season-piece-card-compact' : ''}`}>
     {onHide && <button className="remove-piece-btn" title="Remove piece from this graph" onClick={() => onHide(profile)}><X size={14}/></button>}
-    {profile.status === 'reserve' && <div className="season-piece-retired-banner">RESERVE</div>}{profile.status === 'inactive' && <div className="season-piece-retired-banner">RETIRED</div>}{profile.status !== 'reserve' && profile.status !== 'inactive' && profile.activePlayer === false && <div className="season-piece-retired-banner">SELECTED</div>}
+    {profile.status === 'reserve' && <div className="season-piece-retired-banner">RESERVE</div>}{profile.status === 'inactive' && <div className="season-piece-retired-banner">RETIRED</div>}{isSelected && <div className="season-piece-selected-banner">SELECTED · MATCH PENDING</div>}
     <div className="season-piece-art"><SeasonToken pieceType={profile.pieceType} baseColor={profile.baseColor} size={compact ? 76 : 92}/></div>
     <div className="season-piece-info">
       <b>{profile.name}</b>
@@ -79,17 +81,17 @@ export default function SeasonPieceEntry({ profile, earnings = 0, onUpdate, onSt
       <small>Original allocation {money(worth.original)} · {worth.ratio.toFixed(2)}× of starting value</small>
       <small>{profile.pieceType} · {profile.baseName} base · {profile.strategy || 'midpoint'} ladder</small>
       <small>Next scheduled: {profile.nextScheduledWeek || 'week1'}</small>
-      {profile.activePlayer === false && <small className="season-piece-retired-detail">{profile.inactiveReason || 'This piece has been retired.'}{profile.participatedMatches?.[0] ? ' · Last match: ' + (profile.participatedMatches[0].matchup || profile.participatedMatches[0].market || profile.participatedMatches[0].ticker) + ' · ' + (profile.participatedMatches[0].teamScore ?? '—') + '–' + (profile.participatedMatches[0].opponentScore ?? '—') : ''}</small>}
-      {profile.activePlayer !== false && !ready && <div className="piece-not-ready" role="status">NOT READY FOR PLAY · SET STRATEGY AND RISK FOR {WORTH_CONDITIONS.find((x) => x.id === worth.condition)?.label.toUpperCase()}</div>}
+      {isRetired && <small className="season-piece-retired-detail">{profile.inactiveReason || 'This piece has been retired.'}{profile.participatedMatches?.[0] ? ' · Last match: ' + (profile.participatedMatches[0].matchup || profile.participatedMatches[0].market || profile.participatedMatches[0].ticker) + ' · ' + (profile.participatedMatches[0].teamScore ?? '—') + '–' + (profile.participatedMatches[0].opponentScore ?? '—') : ''}</small>}
+      {!isSelected && !isRetired && profile.status !== 'reserve' && !ready && <div className="piece-not-ready" role="status">NOT READY FOR PLAY · SET STRATEGY AND RISK FOR {WORTH_CONDITIONS.find((x) => x.id === worth.condition)?.label.toUpperCase()}</div>}
       {profile.selectedLines?.[0] && <small className="season-piece-selected-game">Selected game: {profile.selectedLines[0].team || profile.selectedLines[0].event || profile.selectedLines[0].ticker} · {profile.selectedLines[0].league || 'Market'} · {profile.selectedLines[0].line ?? 'ladder'} · {profile.selectedLines[0].side} · {profile.selectedLines[0].playBoxStatus === 'in-play-box' ? 'IN PLAY BOX' : profile.selectedLines[0].playBoxStatus === 'committed' || paperCommitted ? (paperCommitted ? 'PAPER COMMITTED' : 'COMMITTED') : 'SELECTED'}</small>}
-      {profile.activePlayer !== false && <div className="season-piece-controls">
+      {!isSelected && !isRetired && profile.status !== 'reserve' && <div className="season-piece-controls">
         <button type="button" className="secondary-btn" disabled={busy || selectionPending} aria-pressed={profile.auto === true} onClick={() => onUpdate?.(profile, { auto: profile.auto !== true, autoAttempts: 0, autoTimeoutUntil: null })}>{profile.auto === true ? 'Auto: ON' : 'Auto: OFF'}</button>
         <button className="secondary-btn" disabled={busy || !ready || selectionPending} onClick={() => onStartWeek?.(profile)}>{inPlayBox ? 'In Play Box' : pendingResolution ? (paperCommitted ? 'Paper match pending' : 'Match pending') : selectedGame ? 'Game selected' : 'Start next week'}</button>
         <button className="secondary-btn" disabled={busy || !ready} onClick={() => onAnalyze?.(profile)}>Run analysis</button>
         <button className="secondary-btn" onClick={() => onNavigate?.('Game Day')}><CalendarDays size={13}/> Go To Gameday</button>
         <button className="secondary-btn piece-expand-button" onClick={() => setExpanded((value) => !value)}><ChevronDown size={13}/> {expanded ? 'Close piece' : 'Open piece'}</button>
       </div>}
-      {profile.activePlayer === false && <div className="season-piece-controls"><button className="secondary-btn" onClick={() => onNavigate?.('Game Day')}><CalendarDays size={13}/> Go To Gameday</button><button className="secondary-btn" onClick={() => setExpanded((value) => !value)}><ChevronDown size={13}/> {expanded ? 'Close piece' : 'Open piece'}</button></div>}
+      {(isSelected || isRetired || profile.status === 'reserve') && <div className="season-piece-controls"><button className="secondary-btn" onClick={() => onNavigate?.('Game Day')}><CalendarDays size={13}/> Go To Gameday</button><button className="secondary-btn" onClick={() => setExpanded((value) => !value)}><ChevronDown size={13}/> {expanded ? 'Close piece' : 'Open piece'}</button></div>}
       {expanded && <div className="season-piece-expanded">
         <div className="season-piece-grid-panel">
           <div className="season-piece-section-title">Strategy Graph</div>
