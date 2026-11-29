@@ -426,7 +426,7 @@ export default function App() {
       } catch (error) { console.warn('Kalshi balance reserve enforcement failed:', error); }
     })();
     return () => { cancelled = true; };
-  }, [dataFolder, kalshiAccount?.connected, kalshiAccount?.balanceDollars, paperMode]);
+  }, [dataFolder, kalshiAccount?.connected, kalshiAccount?.balanceDollars, paperMode, refreshKey]);
 
   useEffect(() => {
     if (!dataFolder?.handle) { setPlayBox([]); return; }
