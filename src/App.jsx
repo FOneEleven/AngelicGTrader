@@ -101,7 +101,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
   const [committedLines, setCommittedLines] = useState([]);
   useEffect(() => {
     const root = dataFolder?.handle;
-    if (!root) { setRecords([]); setSeasonProfiles([]); setCommittedLines([]); setPieceCommitments({}); return; }
+    if (!root) { setRecords([]); setSeasonProfiles([]); setCommittedLines([]); setPieceCommitments({}); setUpcomingMatches([]); return; }
     let cancelled = false;
     (async () => {
       const all = await readDashboardRecords(root);
@@ -136,7 +136,10 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
           committedTrades: trades.filter(isCommittedPlayBoxTrade).map((trade) => ({
             id: trade.id, profileId: profile.id, paper: trade.paper === true,
             ticker: trade.ticker, side: String(trade.side || '').toUpperCase(),
-            sourceRecordId: trade.sourceRecordId || null,
+            gameTime: trade.gameTime || trade.occurrenceTime || trade.eventTime || null,
+            occurrenceTime: trade.occurrenceTime || trade.gameTime || null,
+            eventTime: trade.eventTime || null, matchup: trade.matchup || trade.event || '', market: trade.market || '', line: trade.line ?? null,
+            status: trade.status || 'Committed', sourceRecordId: trade.sourceRecordId || null,
           })),
         };
       }));
