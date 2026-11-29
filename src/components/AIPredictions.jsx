@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BrainCircuit, ExternalLink, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
-import { readCache } from '../lib/marketCache';
+import { readCache, appendCacheBatch } from '../lib/marketCache';
+import { fetchSportsMarkets } from '../lib/kalshi';
 import { readSettings, appendTrade, readTrades, readAIPredictionSelections, deleteTrade, latestSeason, listSeasonProfiles, updateSeasonProfile, readSeasonTrades, confirmedWalletReturns, appendQualifiedCandidate, updateQualifiedCandidate, readDashboardRecords } from '../lib/dataModel';
 import { computePredictions } from '../lib/predictions';
 import { fetchTeamStatistics } from '../lib/sportsStats';
@@ -231,12 +232,35 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
     if (!root) return;
     setMarketsLoaded(false);
     (async () => {
-      const cached = await readCache(root);
-      const cachedMarkets = cached.markets || [];
+      let cached = await readCache(root);
+      let cachedMarkets = cached.markets || [];
+      const hasUpcomingGameWinner = cachedMarkets.some((market) =>
+        /^KX(NFL|NBA|MLB)GAME-/.test(String(market.ticker || '')) &&
+        ['open', 'active'].includes(String(market.status || '').toLowerCase()) &&
+        Date.parse(market.occurrenceTime || '') > Date.now()
+      );
+      // Older market-cache batches predate game-winner contracts. Refresh the
+      // same GetKalshiMarkets source once when no upcoming game-winner is cached.
+      if (!hasUpcomingGameWinner) {
+        try {
+          const refreshedMarkets = await fetchSportsMarkets();
+          if (refreshedMarkets.length) {
+            await appendCacheBatch(root, refreshedMarkets);
+            cached = await readCache(root);
+            cachedMarkets = cached.markets || [];
+          }
+        } catch (refreshError) {
+          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'SHARED MARKET CACHE REFRESH · ' + (refreshError.message || String(refreshError)) }]);
+        }
+      }
       setMarkets(cachedMarkets);
       setMarketsLoaded(true);
-      const cachedMoneylines = cachedMarkets.filter((market) => /^KX(NFL|NBA|MLB)GAME-/.test(String(market.ticker || '')));
-      updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'MONEYLINE MARKET CACHE · found ' + cachedMoneylines.length + ' open game-winner contracts alongside the cached AI team-total ladders. Moneyline checks use these same ladder-linked markets; no separate feed request.' }]);
+      const cachedMoneylines = cachedMarkets.filter((market) =>
+        /^KX(NFL|NBA|MLB)GAME-/.test(String(market.ticker || '')) &&
+        ['open', 'active'].includes(String(market.status || '').toLowerCase()) &&
+        Date.parse(market.occurrenceTime || '') > Date.now()
+      );
+      updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'MONEYLINE MARKET CACHE · found ' + cachedMoneylines.length + ' upcoming game-winner contracts in the shared Kalshi market cache. The off-time check evaluates these against the populated AI Prediction ladders; no separate feed request.' }]);
       setSelectedEntries(await readAIPredictionSelections(root));
       const settings = await readSettings(root);
       setPaperMode(!!settings.paperMode);
