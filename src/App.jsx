@@ -810,6 +810,50 @@ export default function App() {
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [dataFolder]);
 
+  // Money-Line Records have a lightweight quote monitor: refresh only the
+  // current payout multiple every 30 seconds. Do not rerun model analysis,
+  // final interrogation, or any scoring/eligibility checks here.
+  useEffect(() => {
+    const root = dataFolder?.handle;
+    if (!root) return undefined;
+    let cancelled = false;
+    let running = false;
+    const refreshMoneyLinePayouts = async () => {
+      if (cancelled || running) return;
+      running = true;
+      try {
+        const records = await readDashboardRecords(root);
+        const moneyLineRecords = records.filter((record) =>
+          record.isQualifiedCandidate === true &&
+          record.marketType === 'moneyline-record' &&
+          record.ticker &&
+          !['closed', 'resolved', 'settled', 'final'].includes(String(record.status || '').toLowerCase())
+        );
+        if (!moneyLineRecords.length) return;
+        const markets = await fetchSportsMarkets();
+        if (cancelled) return;
+        const marketByTicker = new Map(markets.map((market) => [market.ticker, market]));
+        for (const record of moneyLineRecords) {
+          if (cancelled) break;
+          const market = marketByTicker.get(record.ticker);
+          if (!market) continue;
+          const side = String(record.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
+          const ask = Number(side === 'NO' ? market.noAsk : market.yesAsk);
+          if (!Number.isFinite(ask) || ask <= 0 || ask >= 1) continue;
+          const payoutMultiple = 1 / ask;
+          if (Math.abs(Number(record.payoutMultiple) - payoutMultiple) < 0.0001) continue;
+          await updateQualifiedCandidate(root, record.id, { payoutMultiple });
+        }
+      } catch (error) {
+        console.warn('Money-Line Records payout refresh failed:', error);
+      } finally {
+        running = false;
+      }
+    };
+    refreshMoneyLinePayouts();
+    const timer = window.setInterval(refreshMoneyLinePayouts, 30_000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [dataFolder]);
 
   const groups = ['WORKSPACE'];
   const filtered = nav;
