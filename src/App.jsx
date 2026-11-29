@@ -521,7 +521,13 @@ export default function App() {
           const arrow = delta > 0.0001 ? '↑' : delta < -0.0001 ? '↓' : (previous.arrow || '→');
           const probabilityRaw = trade.finalSideProbability ?? trade.modelProbability ?? trade.probability;
           const probability = probabilityRaw == null ? null : (Number(probabilityRaw) > 1 ? Number(probabilityRaw) / 100 : Number(probabilityRaw));
-          const highProbability = Number.isFinite(probability) && probability >= 0.95;
+          const originalAllocation = Math.max(0, Number(item.profile?.originalAllocation ?? item.profile?.balance ?? 0));
+          const currentWorth = Math.max(0, Number(item.profile?.currentWorth ?? originalAllocation));
+          const worthRatio = originalAllocation > 0 ? currentWorth / originalAllocation : 1;
+          const worthCondition = worthRatio >= 3 ? '3x' : worthRatio >= 2 ? '2x' : worthRatio >= 1 ? 'break-even' : 'pre-even';
+          const riskSetting = item.profile?.riskByWorthCondition?.[worthCondition] || item.profile?.riskPreference || trade.risk || 'balanced';
+          const probabilityFloor = riskSetting === 'probability' ? 0.97 : riskSetting === 'value' ? 0.93 : 0.95;
+          const highProbability = Number.isFinite(probability) && probability >= probabilityFloor;
           const signal = highProbability && payoutMultiple >= 1.03 && deltaPoints >= 5
             ? (deltaPoints >= 6 ? 'alert' : 'warning') : '';
           const previousSignalAt = Date.parse(previous.lastSignalAt || '');
