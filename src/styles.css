@@ -1832,3 +1832,15 @@ tr.row-mid td {
 .remove-piece-btn{top:31px;right:9px;z-index:5;box-shadow:0 2px 8px rgba(0,0,0,.35)}
 .season-piece-card .remove-piece-btn{top:31px}
 @media(max-width:700px){.season-piece-art{margin-top:30px;align-self:center}.season-piece-card .remove-piece-btn{top:31px;right:10px}}
+
+
+/* Dashboard records are collapsed by default; money-line records follow the main records panel. */
+.money-line-records-section{margin-top:12px;padding-top:12px;border-top:1px solid #303744}
+.money-line-records-section>.panel-heading{margin-bottom:10px}
+.dashboard-upcoming-matches{margin-top:16px}
+.dashboard-upcoming-carousel{display:flex;gap:12px;padding:14px;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain}
+.dashboard-upcoming-card{display:flex;flex:0 0 min(330px,82vw);min-width:0;flex-direction:column;gap:8px;padding:14px;border:1px solid #344253;border-radius:10px;background:linear-gradient(145deg,rgba(24,38,55,.92),rgba(15,20,29,.98));scroll-snap-align:start}
+.dashboard-upcoming-card small{color:#8fb9d9;font-size:9px;text-transform:uppercase;letter-spacing:.08em}
+.dashboard-upcoming-card b{color:#eef3fa;font-size:13px;line-height:1.4}
+.dashboard-upcoming-card span{color:#aeb9c8;font-size:10px}
+.dashboard-upcoming-card time{margin-top:auto;color:#e4c77f;font-size:10px}
