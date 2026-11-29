@@ -619,12 +619,13 @@ export default function App() {
     };
     const next = [...current, item];
     const previousSelection = profile.selectedLines || [];
+    const previousActivePlayer = profile.activePlayer !== false;
     const previousResolution = profile.selectionResolution || {};
     const selectedLine = { predictionKey: selection.predictionKey || null, ticker: selection.ticker, event: selection.event || selection.matchup || '', team: selection.team || '', opponent: selection.opponent || '', league: selection.league || '', line: selection.line ?? null, side: selection.side || '', gameTime: selection.gameTime || selection.occurrenceTime || null, occurrenceTime: selection.occurrenceTime || selection.gameTime || null, closeTime: selection.closeTime || selection.expectedExpiration || null, expectedExpiration: selection.expectedExpiration || null, eventTime: selection.eventTime || null, week, playBoxItemId: item.id, playBoxStatus: 'in-play-box', sourceRecordId: selection.sourceRecordId || null };
     await updateSeasonProfile(dataFolder.handle, profile.id, { activePlayer: false, selectedLines: [selectedLine], selectionResolution: { ...previousResolution, status: 'in-play-box', phase: 'queued-for-batch-commit', resolvedAt: new Date().toISOString(), week, selectedGames: 1, message: 'Selection staged in Play Box; no bet has been committed.' } });
     try { await writePlayBox(dataFolder.handle, next); }
     catch (error) {
-      await updateSeasonProfile(dataFolder.handle, profile.id, { selectedLines: previousSelection, selectionResolution: previousResolution });
+      await updateSeasonProfile(dataFolder.handle, profile.id, { activePlayer: previousActivePlayer, selectedLines: previousSelection, selectionResolution: previousResolution });
       throw error;
     }
     setPlayBox(next);
@@ -644,7 +645,7 @@ export default function App() {
     }
     try { await writePlayBox(dataFolder.handle, next); }
     catch (error) {
-      if (shouldClear) await updateSeasonProfile(dataFolder.handle, profile.id, { selectedLines: profile.selectedLines, selectionResolution: profile.selectionResolution || {} });
+      if (shouldClear) await updateSeasonProfile(dataFolder.handle, profile.id, { activePlayer: profile.activePlayer !== false, selectedLines: profile.selectedLines, selectionResolution: profile.selectionResolution || {} });
       throw error;
     }
     setPlayBox(next); handleActivity();
