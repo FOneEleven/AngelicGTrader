@@ -284,7 +284,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       <td>{r.isQualifiedCandidate ? <>{r.line ?? '—'}{Array.isArray(r.ladderLines) && r.ladderLines.length > 1 && <div className="record-ladder-slider" style={{display:'flex',alignItems:'center',gap:6,marginTop:5}}><input type="range" min="0" max={r.ladderLines.length - 1} step="1" value={Math.max(0,r.ladderLines.findIndex((item) => item.ticker === r.ticker))} disabled aria-label={'Saved ladder rung ' + r.line + ' ' + r.side}/><small>{r.side} · {r.line}</small></div>}{r.buyoutArrow && <small className={`buyout-trend ${r.buyoutArrow === '↑' ? 'up' : r.buyoutArrow === '↓' ? 'down' : ''}`}>{r.buyoutArrow} {Number(r.buyoutChangePoints || 0).toFixed(1)} pts</small>}{r.buyoutSignal && <strong className={`buyout-flag ${r.buyoutSignal}`}>! {String(r.buyoutSignal).toUpperCase()} · {r.slowPaceExplanation || 'Pacing review pending'}</strong>}</> : new Date(r.timestamp).toLocaleString()}</td>
       {!r.isQualifiedCandidate && <td>{r.matchup}</td>}
       {!r.isQualifiedCandidate && <td>{r.market}</td>}
-      <td>{r.side}</td>
+      <td><select value={String(r.side || 'YES').toUpperCase()} disabled aria-label={'Saved side ' + r.side}><option value="YES">YES</option><option value="NO">NO</option></select></td>
       <td>{Number.isFinite(modelProbability) ? Math.round(modelProbability) + '%' : '—'}</td>
       <td>{r.price}¢</td><td>{payout}</td>
       <td><span className="status-pill">{r.isQualifiedCandidate ? (r.analysisBlocked ? 'BLOCKED · ANALYSIS STALE' : (r.finalVerdict || 'OPEN')) : (r.status || 'open')}</span></td>
@@ -370,11 +370,11 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
               })}
             </React.Fragment>)}
             {bucketedOrdinaryRecords.map((bucket) => <section className="panel" key={'other-' + bucket.key} style={{padding:14}}>
-              <div className="panel-heading"><div><h3 style={{margin:0}}>Other records · {bucket.label}</h3><p>{bucket.items.length} non-qualified prediction records in this resolution window.</p></div></div>
-              <div className="table-wrap"><table>
+              <div className="panel-heading"><div><h3 style={{margin:0}}>Other records · {bucket.label}</h3><p>{bucket.items.length} non-qualified prediction records in this resolution window.</p></div><button className="secondary-btn" aria-expanded={!!recordBucketExpanded['other-' + bucket.key]} onClick={() => setRecordBucketExpanded((old) => ({ ...old, ['other-' + bucket.key]: !old['other-' + bucket.key] }))}>{recordBucketExpanded['other-' + bucket.key] ? 'Collapse bucket' : 'Expand bucket'}</button></div>
+              {recordBucketExpanded['other-' + bucket.key] && <div className="table-wrap"><table>
                 <thead><tr><th>RECORDED</th><th>MATCHUP</th><th>MARKET</th><th>SIDE</th><th>MODEL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>STATUS</th><th>PLACE BET</th><th>ACTION</th></tr></thead>
                 <tbody>{bucket.items.map(renderRecordRow)}</tbody>
-              </table></div>
+              </table></div>}
             </section>)}
           </div>
         ) : <div className="empty-state"><div className="empty-icon"><ClipboardList size={22}/></div><b>No records yet</b><span>Run an analysis to populate this Records box with qualified matchup ladders.</span><div style={{display:'flex',gap:10,justifyContent:'center',flexWrap:'wrap',marginTop:12}}><button className="primary-btn" onClick={() => onNavigate?.('AI Predictions')}><BrainCircuit size={15}/> Run Analysis</button>{seasonProfiles.length === 0 && <button className="secondary-btn" onClick={() => onNavigate?.('Season Manager')}><ClipboardList size={15}/> Season Manager</button>}</div></div>}
