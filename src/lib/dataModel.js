@@ -257,6 +257,68 @@ export async function createSeasonProfile(root, profile) {
 }
 
 
+
+export async function reserveSeasonPiece(root, profileId, reason = 'manual') {
+  const profile = (await listSeasonProfiles(root)).find((item) => item.id === profileId);
+  if (!profile) throw new Error('Season piece not found: ' + profileId);
+  if (profile.status === 'inactive') throw new Error('Retired pieces cannot be moved to reserve.');
+  const updated = await updateSeasonProfile(root, profileId, {
+    status: 'reserve', activePlayer: false, reservedAt: new Date().toISOString(),
+    reserveReason: reason,
+  });
+  await appendActivity(root, 'PIECE_RESERVED', updated.name + ' moved to reserve · ' + reason);
+  return updated;
+}
+
+export async function restoreSeasonPiece(root, profileId) {
+  const profile = (await listSeasonProfiles(root)).find((item) => item.id === profileId);
+  if (!profile) throw new Error('Season piece not found: ' + profileId);
+  if (profile.status !== 'reserve') throw new Error('Only reserved pieces can be restored.');
+  if (profile.selectedLines?.some((line) => line?.ticker)) throw new Error('Remove the piece’s existing selection before restoring it to Active.');
+  const updated = await updateSeasonProfile(root, profileId, {
+    status: 'active', activePlayer: true, reservedAt: null, reserveReason: null,
+    restoredAt: new Date().toISOString(),
+  });
+  await appendActivity(root, 'PIECE_RESTORED', updated.name + ' returned to Active');
+  return updated;
+}
+
+const NOTIFICATIONS_FILE = 'notifications.json';
+export async function readNotifications(root) {
+  const dir = await root.getDirectoryHandle(META, { create: true });
+  const text = await readText(dir, NOTIFICATIONS_FILE);
+  if (!text) return [];
+  try { const parsed = JSON.parse(text); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
+}
+export async function writeNotifications(root, items) {
+  const dir = await root.getDirectoryHandle(META, { create: true });
+  const next = Array.isArray(items) ? items : [];
+  await writeText(dir, NOTIFICATIONS_FILE, JSON.stringify(next, null, 2) + '\\n');
+  return next;
+}
+export async function addNotification(root, notification) {
+  const items = await readNotifications(root);
+  const key = notification.dedupeKey || '';
+  if (key && items.some((item) => item.dedupeKey === key && !item.checked)) return items;
+  const next = [{ id: 'notice-' + Date.now() + '-' + Math.random().toString(16).slice(2), createdAt: new Date().toISOString(), checked: false, ...notification }, ...items].slice(0, 500);
+  return writeNotifications(root, next);
+}
+export async function markNotificationChecked(root, notificationId) {
+  const items = await readNotifications(root);
+  return writeNotifications(root, items.map((item) => item.id === notificationId ? { ...item, checked: true, checkedAt: new Date().toISOString() } : item));
+}
+export async function readBuyoutMonitorState(root) {
+  const dir = await root.getDirectoryHandle(META, { create: true });
+  const text = await readText(dir, 'buyout-monitor.json');
+  if (!text) return {};
+  try { const parsed = JSON.parse(text); return parsed && typeof parsed === 'object' ? parsed : {}; } catch { return {}; }
+}
+export async function writeBuyoutMonitorState(root, state) {
+  const dir = await root.getDirectoryHandle(META, { create: true });
+  await writeText(dir, 'buyout-monitor.json', JSON.stringify(state || {}, null, 2) + '\\n');
+  return state || {};
+}
+
 export async function updateSeasonProfile(root, profileId, patch) {
   const profiles = await listSeasonProfiles(root);
   const index = profiles.findIndex((profile) => profile.id === profileId);
