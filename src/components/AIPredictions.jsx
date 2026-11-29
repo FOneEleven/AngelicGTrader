@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BrainCircuit, ExternalLink, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
 import { readCache } from '../lib/marketCache';
-import { fetchAIPredictionMoneylines } from '../lib/kalshi';
 import { readSettings, appendTrade, readTrades, readAIPredictionSelections, deleteTrade, latestSeason, listSeasonProfiles, updateSeasonProfile, readSeasonTrades, confirmedWalletReturns, appendQualifiedCandidate, updateQualifiedCandidate, readDashboardRecords } from '../lib/dataModel';
 import { computePredictions } from '../lib/predictions';
 import { fetchTeamStatistics } from '../lib/sportsStats';
@@ -111,7 +110,6 @@ function analysisKey(market, stats) {
 
 export default function AIPredictions({ dataFolder, onActivity, onNavigate, scanRequest, onQueueSelection, onScanResolved, onAnalyzePiece, autoPlayActive = false }) {
   const [markets, setMarkets] = useState([]);
-  const [moneylineMarkets, setMoneylineMarkets] = useState([]);
   const [marketsLoaded, setMarketsLoaded] = useState(false);
   const [trades, setTrades] = useState([]);
   const [seasonProfile, setSeasonProfile] = useState(null);
@@ -233,15 +231,12 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
     if (!root) return;
     setMarketsLoaded(false);
     (async () => {
-      const [cached, moneylineResult] = await Promise.all([
-        readCache(root),
-        fetchAIPredictionMoneylines().then((items) => ({ items })).catch((error) => ({ error })),
-      ]);
-      setMarkets(cached.markets || []);
-      setMoneylineMarkets(moneylineResult.items || []);
+      const cached = await readCache(root);
+      const cachedMarkets = cached.markets || [];
+      setMarkets(cachedMarkets);
       setMarketsLoaded(true);
-      if (moneylineResult.error) updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'AI MONEYLINE FEED UNAVAILABLE · ' + (moneylineResult.error.message || String(moneylineResult.error)) + ' · team-total AI predictions remain available.' }]);
-      else updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'AI MONEYLINE FEED · loaded ' + (moneylineResult.items || []).length + ' open game-winner contracts directly for AI Predictions; not added to Live Market Scanner.' }]);
+      const cachedMoneylines = cachedMarkets.filter((market) => /^KX(NFL|NBA|MLB)GAME-/.test(String(market.ticker || '')));
+      updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'MONEYLINE MARKET CACHE · found ' + cachedMoneylines.length + ' open game-winner contracts alongside the cached AI team-total ladders. Moneyline checks use these same ladder-linked markets; no separate feed request.' }]);
       setSelectedEntries(await readAIPredictionSelections(root));
       const settings = await readSettings(root);
       setPaperMode(!!settings.paperMode);
@@ -271,15 +266,17 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
   }, [root, season, week, scanRequest?.requestId]);
 
   const { predictions, moneylines } = useMemo(() => {
-    const filtered = computePredictions([...markets, ...moneylineMarkets]);
-    return {
-      moneylines: filtered.moneylines,
-      predictions: filtered.predictions.filter((p) =>
-        (['NFL', 'NBA', 'MLB'].includes(String(p.league).toUpperCase()) || selectedEntries.includes(p.key)) &&
-        (!seasonProfile?.strategy || p.strategy === seasonProfile.strategy)
-      ),
-    };
-  }, [markets, moneylineMarkets, selectedEntries, seasonProfile?.strategy]);
+    const filtered = computePredictions(markets);
+    const ordered = filtered.predictions.filter((p) =>
+      (['NFL', 'NBA', 'MLB'].includes(String(p.league).toUpperCase()) || selectedEntries.includes(p.key)) &&
+      (!seasonProfile?.strategy || p.strategy === seasonProfile.strategy)
+    ).sort((a, b) => {
+      const at = Date.parse(a.occurrenceTime || a.gameTime || '') || Infinity;
+      const bt = Date.parse(b.occurrenceTime || b.gameTime || '') || Infinity;
+      return at - bt || String(a.key).localeCompare(String(b.key));
+    });
+    return { moneylines: filtered.moneylines, predictions: ordered };
+  }, [markets, selectedEntries, seasonProfile?.strategy]);
   const predictionDatasetSignature = JSON.stringify({ predictions: predictions.map((p) => ({ key: p.key, event: p.event, opponent: eventOpponent(markets, p.event, p.team), gameTime: p.occurrenceTime || p.gameTime || null, lines: p.lines.map((line) => [line.ticker, line.line, line.yesAsk, line.noAsk]), recommended: p.recommended?.ticker || null })), moneylines: moneylines.map((m) => [m.ticker, m.yesAsk, m.noAsk, m.occurrenceTime, m.expectedExpiration, m.closeTime]) });
   
   // Restore the completed ladder from the user's meta caches when returning to
@@ -1097,10 +1094,10 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             };
             interrogatedCandidates.push(reviewed);
             await appendQualifiedCandidate(root, {
-              id: 'qualified-' + seasonProfile.id + '-' + item.market.ticker + '-YES-' + Date.now(),
+              id: 'qualified-' + seasonProfile.id + '-' + item.market.ticker + '-' + item.side + '-' + Date.now(),
               timestamp: new Date().toISOString(), seasonPieceId: seasonProfile.id,
               season: seasonProfile.season, week, matchup: item.team + ' vs ' + (item.stats.opponent?.name || 'opponent'),
-              market: item.team + ' moneyline', ticker: item.market.ticker, line: null, side: 'YES',
+              market: item.team + ' moneyline', ticker: item.market.ticker, line: null, side: item.side,
               league: item.league, team: item.team, opponent: item.stats.opponent?.name || '',
               gameTime: item.gameTime, occurrenceTime: item.gameTime, expectedExpiration: item.expectedExpiration,
               event: item.market.eventTicker, ladderLines: [item.market], price: item.ask*100, probability: baselineProbability,
