@@ -459,7 +459,7 @@ async function historicalScoringEvidence(teamStats, line, side) {
   };
 }
 
-function finalInterrogate(body) {
+async function finalInterrogate(body) {
   const market = body.market || {};
   const candidate = body.candidate || {};
   const teamStats = body.teamStats || {};
