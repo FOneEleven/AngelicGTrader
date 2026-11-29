@@ -962,7 +962,14 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             gameTime: prediction?.occurrenceTime || prediction?.gameTime || null,
             occurrenceTime: prediction?.occurrenceTime || prediction?.gameTime || null,
             expectedExpiration: prediction?.expectedExpiration || prediction?.closeTime || null,
-            event: candidate.event, ladderLines: prediction?.lines || [],
+            event: candidate.event, ladderLines: (prediction?.lines || []).map((rung) => {
+              const rungAnalysis = analysisByTicker.get(rung.ticker) || analyses[rung.ticker];
+              const yesProbability = Number(rungAnalysis?.prediction?.probabilityYes);
+              const sideProbability = Number.isFinite(yesProbability)
+                ? (String(candidate.side).toUpperCase() === 'NO' ? 1 - yesProbability : yesProbability)
+                : null;
+              return { ...rung, modelProbabilityYes: Number.isFinite(yesProbability) ? yesProbability : null, sideProbability };
+            }),
             price: candidate.ask * 100, probability: candidate.probability,
             marketProbability: candidate.ask, edge: candidate.edge,
             finalSideProbability: sideProbability, finalEdge: sideProbability - candidate.ask,
