@@ -523,9 +523,12 @@ export default function App() {
           const highProbability = Number.isFinite(probability) && probability >= 0.95;
           const signal = highProbability && payoutMultiple >= 1.03 && changePoints >= 5
             ? (changePoints >= 6 ? 'alert' : 'warning') : '';
+          const previousSignalAt = Date.parse(previous.lastSignalAt || '');
+          const previousSignalFresh = Number.isFinite(previousSignalAt) && Date.now() - previousSignalAt < 2 * 60 * 60 * 1000;
           const updatedMetadata = {
             buyoutQuote, buyoutPayoutMultiple: payoutMultiple, buyoutChangePoints: changePoints,
-            buyoutArrow: arrow, buyoutSignal: signal || previous.buyoutSignal || '',
+            buyoutArrow: arrow, buyoutSignal: signal || (previousSignalFresh ? previous.lastSignal : ''),
+            slowPaceExplanation: previousSignalFresh ? (previous.lastExplanation || 'Pacing review pending') : '',
             buyoutCheckedAt: new Date().toISOString(),
           };
           buyoutState[key] = { ...previous, buyoutQuote, payoutMultiple, arrow };
