@@ -1811,3 +1811,15 @@ tr.row-mid td {
 .season-piece-card.season-selected .season-piece-art,.season-piece-card.season-selected .season-piece-info{opacity:1}
 .season-piece-selected-banner{position:absolute;z-index:3;top:0;left:0;right:0;padding:6px 10px;text-align:center;background:rgba(38,112,65,.86);color:#d9ffe2;font:700 9px 'Space Grotesk';letter-spacing:.16em;border-bottom:1px solid rgba(143,225,164,.34)}
 .season-piece-card.season-selected .season-piece-selected-game{color:#a8e8b8!important;border-left-color:#4da86a;background:rgba(48,133,75,.13)}
+
+
+/* Shared horizontal carousel sizing for Season Manager and Dashboard. */
+.season-manager-list.game-day-piece-carousel{align-items:stretch}
+.season-manager-list.game-day-piece-carousel>.season-manager-row{flex:0 0 min(440px,88vw);min-width:0;scroll-snap-align:start}
+.season-manager-list.game-day-piece-carousel .season-manager-main{min-width:0}
+.season-pieces-grid.game-day-piece-carousel>.season-piece-card{flex:0 0 min(390px,86vw)}
+/* Reserve a small banner-safe strip above every piece's information text. */
+.season-piece-info{padding-top:24px}
+@media(max-width:720px){
+  .season-manager-list.game-day-piece-carousel>.season-manager-row{flex-basis:min(390px,88vw)}
+}
