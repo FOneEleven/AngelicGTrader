@@ -71,7 +71,7 @@ function getOutputText(response) {
   throw new Error('OpenAI returned no analysis text');
 }
 
-async function callOpenAI(input, isMLB, pieceInstruction = '') {
+async function callOpenAI(input, isMLB, pieceInstruction = '', isMoneyline = false) {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error('OPENAI_API_KEY is not configured');
 
@@ -229,7 +229,7 @@ async function analyzeMarketHandler(context, req) {
         status: 200, headers: CORS,
         body: JSON.stringify({
           provider: 'OpenAI', model: MODEL, analyzedAt: new Date().toISOString(),
-          durationMs: Date.now() - started, market: { ticker: market.ticker || '', title: market.title || '', line, yesAsk, noAsk },
+          durationMs: Date.now() - started, market: { ticker: market.ticker || '', title: market.title || '', line: isMoneyline ? null : line, yesAsk, noAsk },
           prediction: rejected,
           marketValue: { bestValueSide: 'NO_BET', bestExpectedValuePerContract: 0, yesExpectedValuePerContract: null, noExpectedValuePerContract: null, feePerContract: fee },
           mlbEligibility: { eligible: false, reason: mlbRejectReason, hoursToGame, rainoutRisk },
@@ -240,7 +240,7 @@ async function analyzeMarketHandler(context, req) {
     }
 
     context.log('AnalyzeMarket: ' + (market.ticker || market.title || 'Unknown market'));
-    const result = await callOpenAI(input, isMLB, pieceInstruction);
+    const result = await callOpenAI(input, isMLB, pieceInstruction, isMoneyline);
     const analysis = result.analysis;
     if (!Number.isFinite(analysis.probabilityYes) || analysis.probabilityYes < 0 || analysis.probabilityYes > 1) {
       throw new Error('Invalid probability returned by OpenAI');
@@ -282,7 +282,7 @@ async function analyzeMarketHandler(context, req) {
         responseId: result.responseId,
         analyzedAt: new Date().toISOString(),
         durationMs: Date.now() - started,
-        market: { ticker: market.ticker || '', title: market.title || '', line, yesAsk, noAsk },
+        market: { ticker: market.ticker || '', title: market.title || '', line: isMoneyline ? null : line, yesAsk, noAsk },
         prediction: { ...analysis, recommendation },
         ...(pieceInstruction ? { reassessment: { requested: true, instruction: pieceInstruction, baselineProbabilityYes: Number(baselinePrediction?.probabilityYes), revisedProbabilityYes: analysis.probabilityYes, probabilityChange: Number.isFinite(Number(baselinePrediction?.probabilityYes)) ? analysis.probabilityYes - Number(baselinePrediction.probabilityYes) : null, baselineConfidence: Number(baselinePrediction?.confidence), revisedConfidence: analysis.confidence } } : {}),
         marketValue: {
