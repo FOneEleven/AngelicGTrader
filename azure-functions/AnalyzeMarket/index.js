@@ -170,13 +170,14 @@ async function analyzeMarketHandler(context, req) {
       return;
     }
 
-    const isMLB = String(market.league || '').toUpperCase() === 'MLB'
-      || /^KXMLBTEAMTOTAL-/.test(String(market.ticker || ''));
+    const isMoneyline = String(market.marketType || '').toLowerCase() === 'moneyline' || /^KX(NFL|NBA|MLB)GAME-/.test(String(market.ticker || ''));
+    const isMLB = !isMoneyline && (String(market.league || '').toUpperCase() === 'MLB'
+      || /^KXMLBTEAMTOTAL-/.test(String(market.ticker || '')));
     const yesAsk = normalizePrice(market.yesAsk ?? market.yes_ask);
     const noAsk = normalizePrice(market.noAsk ?? market.no_ask);
     const fee = normalizePrice(market.feePerContract ?? 0) ?? 0;
     const line = Number(market.line ?? market.floorStrike);
-    if (!Number.isFinite(line)) {
+    if (!isMoneyline && !Number.isFinite(line)) {
       context.res = { status: 400, headers: CORS, body: JSON.stringify({ error: 'A valid market line is required' }) };
       return;
     }
