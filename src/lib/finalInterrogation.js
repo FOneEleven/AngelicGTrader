@@ -62,10 +62,9 @@ export async function finalInterrogateCandidate({ candidate, market, teamStats, 
       audit: review.audit ? { ...review.audit, baseProbabilityYes, finalProbabilityYes: probabilityYes, yesProbabilityAdjustmentPoints: yesAdjustment, sideMotivationAdjustmentPoints: displayedAdjustment } : review.audit,
     };
   };
-  const isNfl = String(market.league || candidate.league || '').toUpperCase() === 'NFL';
-  if (root && !isNfl) {
+  if (root) {
     const cached = await getCachedFinalInterrogation(root, cacheInput).catch(() => null);
-    if (cached?.verdict === 'KEEP') return { ...applyCandidatePerspective(cached), cacheHit: true };
+    if (cached?.verdict && ['KEEP', 'REJECT', 'REVIEW'].includes(cached.verdict)) return { ...applyCandidatePerspective(cached), cacheHit: true };
   }
 
   const response = await fetch(BASE, {
@@ -86,8 +85,8 @@ export async function finalInterrogateCandidate({ candidate, market, teamStats, 
   if (!data.interrogation || !['KEEP', 'REJECT', 'REVIEW'].includes(data.verdict)) {
     throw new Error('FinalInterrogation returned an invalid review');
   }
-  // Only an eligible KEEP is reusable. Each rung still applies its own baseline,
-  // probability floor, and live ask after receiving the shared motivation value.
-  if (root && data.verdict === 'KEEP') await setCachedFinalInterrogation(root, cacheInput, data).catch(() => {});
+  // Cache every completed verdict for two hours; each caller still applies its own
+  // baseline probability, selected side, probability floor, and executable ask.
+  if (root) await setCachedFinalInterrogation(root, cacheInput, data).catch(() => {});
   return applyCandidatePerspective(data);
 }
