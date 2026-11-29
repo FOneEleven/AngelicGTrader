@@ -222,7 +222,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     } finally { setPlacingRecordId(''); }
   }
 
-  const isMoneyLineRecord = (record) => /^KX(NFL|NBA|MLB)GAME-/.test(String(record.ticker || '')) || /money.?line|game winner|to win/i.test(String(record.market || ''));
+  const isMoneyLineRecord = (record) => /^KX[A-Z0-9]+GAME-/.test(String(record.ticker || '')) || /money.?line|game winner|to win/i.test(String(record.market || ''));
   const moneyLineRecords = records.filter(isMoneyLineRecord);
   const regularRecords = records.filter((record) => !isMoneyLineRecord(record));
   const qualifiedLadders = groupQualifiedReviewLadders(regularRecords);
