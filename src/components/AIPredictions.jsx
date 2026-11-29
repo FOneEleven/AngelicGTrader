@@ -963,7 +963,117 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
         if (risk === 'value') return b.finalEdge - a.finalEdge || b.payoutMultiple - a.payoutMultiple || b.finalSideProbability - a.finalSideProbability;
         return b.finalEdge - a.finalEdge || b.finalSideProbability - a.finalSideProbability || b.payoutMultiple - a.payoutMultiple;
       });
-      const finalSelection = rankedCandidates[0] || null;
+      let finalSelection = rankedCandidates[0] || null;
+      // Off-time moneyline continuation: only after the normal Play the Week
+      // scanner and final interrogation have produced no usable selection.
+      if (!finalSelection) {
+        const riskOffset = risk === 'probability' ? 0.02 : risk === 'value' ? -0.02 : 0;
+        const moneylineFloor = Math.max(0.90, Math.min(0.99, 0.95 + riskOffset));
+        const seenMoneylineTickers = new Set();
+        const moneylineCandidates = [];
+        for (const market of markets) {
+          if (!/^KX(NFL|NBA|MLB)GAME-/.test(String(market.ticker || ''))) continue;
+          if (seenMoneylineTickers.has(market.ticker)) continue;
+          seenMoneylineTickers.add(market.ticker);
+          const league = String(market.ticker).match(/^KX(NFL|NBA|MLB)GAME-/)?.[1] || '';
+          const team = marketTeamName(market);
+          const identity = eventIdentity(market);
+          const prediction = orderedPredictions.find((p) =>
+            leagueFor(p) === league &&
+            eventIdentity({ eventTicker: p.event }) === identity &&
+            normalizedTeam(p.team) === normalizedTeam(team)
+          );
+          if (!prediction) continue;
+          const stats = statsByKey[prediction.key];
+          const ask = Number(market.yesAsk);
+          const payoutMultiple = ask > 0 ? 1 / ask : 0;
+          const gameTime = market.occurrenceTime || prediction.occurrenceTime || prediction.gameTime || '';
+          const expectedExpiration = market.expectedExpiration || market.latestExpiration || market.closeTime || '';
+          const gameStartMs = Date.parse(gameTime);
+          const resolutionMs = Date.parse(expectedExpiration);
+          if (!stats?.team || !stats?.opponent || !Number.isFinite(gameStartMs) || gameStartMs <= Date.now()) continue;
+          if (!Number.isFinite(ask) || ask <= 0 || ask >= 1 || payoutMultiple < 1.03 || payoutMultiple > 1.07) continue;
+          moneylineCandidates.push({ market, prediction, stats, team, league, ask, payoutMultiple, gameTime, expectedExpiration, resolutionMs });
+        }
+        const windowStart = (ms) => { const d = new Date(ms); d.setMinutes(0,0,0); d.setHours(Math.floor(d.getHours()/4)*4); return d.getTime(); };
+        moneylineCandidates.sort((a,b) =>
+          (Number.isFinite(a.resolutionMs) ? windowStart(a.resolutionMs) : Infinity) - (Number.isFinite(b.resolutionMs) ? windowStart(b.resolutionMs) : Infinity) ||
+          Date.parse(a.gameTime) - Date.parse(b.gameTime)
+        );
+        updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'OFF-TIME MONEYLINE FALLBACK · normal strategy returned no selection · candidates=' + moneylineCandidates.length + ' · decimal odds 1.03–1.07 · probability floor=' + Math.round(moneylineFloor*100) + '% (' + risk + ' risk setting) · model must exceed current YES ask.' }]);
+        const tried = new Set();
+        for (const item of moneylineCandidates) {
+          if (tried.has(item.market.ticker)) continue;
+          tried.add(item.market.ticker);
+          try {
+            setProgress('Off-time moneyline · modeling ' + item.team + ' to win…');
+            const marketForModel = {
+              ...item.market, marketType: 'moneyline', league: item.league,
+              team: item.team, opponent: item.stats.opponent?.name || '',
+              gameTime: item.gameTime, occurrenceTime: item.gameTime,
+              expectedExpiration: item.expectedExpiration,
+            };
+            const model = await analyzeMarket({
+              market: marketForModel,
+              teamStats: { ...item.stats.team, modelInputs: item.stats.modelInputs, recentGames: item.stats.recentGames, dataQuality: item.stats.dataQuality },
+              opponentStats: item.stats.opponent,
+              context: { source: 'ESPN', season: item.stats.season, seasonType: item.stats.seasonType, statisticsFetchedAt: item.stats.fetchedAt, marketType: 'moneyline' },
+              pieceInstruction: piecePrompt || seasonProfile.piecePrompt || '',
+            });
+            const baselineProbability = Number(model?.prediction?.probabilityYes);
+            if (!Number.isFinite(baselineProbability) || baselineProbability < moneylineFloor || baselineProbability <= item.ask) {
+              updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'MONEYLINE SKIP · ' + item.market.ticker + ' · model=' + (Number.isFinite(baselineProbability) ? (baselineProbability*100).toFixed(1)+'%' : 'invalid') + ' · market=' + (item.ask*100).toFixed(1) + '¢ · required=' + (moneylineFloor*100).toFixed(1) + '% and above market.' }]);
+              continue;
+            }
+            const candidate = {
+              predictionKey: item.prediction.key, ticker: item.market.ticker, event: item.market.eventTicker,
+              team: item.team, opponent: item.stats.opponent?.name || '', league: item.league,
+              line: null, side: 'YES', probability: baselineProbability, ask: item.ask,
+              payoutMultiple: item.payoutMultiple, edge: baselineProbability-item.ask,
+              strategy: mode, risk, marketType: 'moneyline',
+            };
+            const review = await finalInterrogateCandidate({
+              candidate, market: marketForModel,
+              teamStats: { ...item.stats.team, modelInputs: item.stats.modelInputs, recentGames: item.stats.recentGames, dataQuality: item.stats.dataQuality },
+              opponentStats: item.stats.opponent,
+              baselinePrediction: model.prediction,
+              pieceInstruction: piecePrompt || seasonProfile.piecePrompt || '',
+              season: item.stats.season || new Date().getFullYear(), root,
+            });
+            const finalProbability = Number(review?.interrogation?.probabilityYes);
+            const finalSideProbability = finalProbability;
+            const keep = review?.verdict === 'KEEP' && Number.isFinite(finalProbability) &&
+              finalSideProbability >= moneylineFloor && finalSideProbability > item.ask &&
+              ['A','B'].includes(review?.interrogation?.matchupGrade);
+            const verdict = keep ? 'KEEP' : review?.verdict === 'REVIEW' ? 'REVIEW' : 'REJECT';
+            const reviewed = {
+              ...candidate, market: marketForModel, marketType: 'moneyline',
+              gameTime: item.gameTime, expectedExpiration: item.expectedExpiration,
+              finalVerdict: verdict, finalProbabilityYes: finalProbability,
+              finalSideProbability, finalEdge: finalSideProbability-item.ask,
+              finalInterrogation: review, finalInterrogatedAt: new Date().toISOString(),
+            };
+            await appendQualifiedCandidate(root, {
+              id: 'qualified-' + seasonProfile.id + '-' + item.market.ticker + '-YES-' + Date.now(),
+              timestamp: new Date().toISOString(), seasonPieceId: seasonProfile.id,
+              season: seasonProfile.season, week, matchup: item.team + ' vs ' + (item.stats.opponent?.name || 'opponent'),
+              market: item.team + ' moneyline', ticker: item.market.ticker, line: null, side: 'YES',
+              league: item.league, team: item.team, opponent: item.stats.opponent?.name || '',
+              gameTime: item.gameTime, occurrenceTime: item.gameTime, expectedExpiration: item.expectedExpiration,
+              event: item.market.eventTicker, price: item.ask*100, probability: baselineProbability,
+              marketProbability: item.ask, edge: baselineProbability-item.ask,
+              finalSideProbability, finalEdge: finalSideProbability-item.ask, payoutMultiple: item.payoutMultiple,
+              strategy: mode, risk, status: 'qualified-' + verdict.toLowerCase(),
+              finalVerdict: verdict, finalProbabilityYes: finalProbability,
+              baselineAnalysis: model.prediction, finalInterrogation: review,
+            });
+            updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'MONEYLINE FINAL REVIEW · ' + item.market.ticker + ' · verdict=' + verdict + ' · baseline=' + (baselineProbability*100).toFixed(1) + '% · final=' + (Number.isFinite(finalProbability)?(finalProbability*100).toFixed(1)+'%':'invalid') + ' · ask=' + (item.ask*100).toFixed(1) + '¢ · payout=' + item.payoutMultiple.toFixed(3) + 'x · window=' + (Number.isFinite(item.resolutionMs)?new Date(windowStart(item.resolutionMs)).toLocaleString():'unknown') }]);
+            if (keep) { finalSelection = reviewed; break; }
+          } catch (fallbackError) {
+            updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'MONEYLINE ERROR · ' + item.market.ticker + ' · ' + (fallbackError.message || String(fallbackError)) + ' · moving to next eligible game.' }]);
+          }
+        }
+      }
       const orderedSelections = finalSelection ? [finalSelection] : [];
       const finalSelectionList = interrogatedCandidates;
       if (finalSelection) {
@@ -979,17 +1089,21 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
         if (finalSelection) {
           const stats = statsByKey[finalSelection.predictionKey] || {};
           const selectedPrediction = orderedPredictions.find((item) => item.key === finalSelection.predictionKey);
-          const selectedMarket = selectedPrediction?.lines?.find((item) => item.ticker === finalSelection.ticker);
+          const selectedMarket = finalSelection.market || selectedPrediction?.lines?.find((item) => item.ticker === finalSelection.ticker);
+          const moneyline = finalSelection.marketType === 'moneyline';
           await onQueueSelection?.(updatedProfile, {
             predictionKey: finalSelection.predictionKey, ticker: finalSelection.ticker,
-            event: finalSelection.event, team: finalSelection.team, opponent: stats.opponent?.name || '', league: finalSelection.league,
-            line: finalSelection.line, side: finalSelection.side, gameTime: selectedPrediction?.occurrenceTime || selectedPrediction?.gameTime || null,
-            market: finalSelection.team + ' over ' + finalSelection.line + (finalSelection.league === 'MLB' ? ' runs' : ' pts'),
-            matchup: finalSelection.team + ' vs ' + (stats.opponent?.name || 'opponent'),
+            event: finalSelection.event, team: finalSelection.team, opponent: finalSelection.opponent || stats.opponent?.name || '', league: finalSelection.league,
+            line: moneyline ? null : finalSelection.line, side: finalSelection.side,
+            gameTime: finalSelection.gameTime || selectedPrediction?.occurrenceTime || selectedPrediction?.gameTime || null,
+            occurrenceTime: finalSelection.gameTime || selectedPrediction?.occurrenceTime || selectedPrediction?.gameTime || null,
+            expectedExpiration: finalSelection.expectedExpiration || selectedMarket?.expectedExpiration || null,
+            market: moneyline ? finalSelection.team + ' moneyline' : finalSelection.team + ' over ' + finalSelection.line + (finalSelection.league === 'MLB' ? ' runs' : ' pts'),
+            matchup: finalSelection.team + ' vs ' + (finalSelection.opponent || stats.opponent?.name || 'opponent'),
             price: finalSelection.ask * 100, probability: finalSelection.finalSideProbability,
             modelProbability: finalSelection.finalSideProbability, marketProbability: finalSelection.ask,
             edge: finalSelection.finalEdge, finalInterrogation: finalSelection.finalInterrogation,
-            resolutionDetails: finalSelection.finalInterrogation, source: 'ai-selection',
+            resolutionDetails: finalSelection.finalInterrogation, source: moneyline ? 'off-time-moneyline' : 'ai-selection',
           });
         }
       } catch (e) { setError(e.message || 'Could not save piece selection to Play Box'); throw e; }
