@@ -834,8 +834,8 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             // scan. Every non-MLB rung at 90%+ model probability is recorded,
             // irrespective of the regular strategy payout threshold or current
             // payout multiple, provided the model still beats the executable ask.
-            const moneylineRecordCandidate = !isBaseball && probability != null && probability >= moneylineProbabilityFloor && ask != null && probability > ask
-              ? { predictionKey: p.key, index: p.lines.findIndex((item) => item.ticker === line.ticker), ticker: line.ticker, event: p.event, team: p.team, league: p.league, line: line.line, side: pass.side, probability, ask, payoutMultiple: payout, edge: probability - ask, strategy: mode, risk, marketType: 'moneyline-record', qualifiedAt: new Date().toISOString() }
+            const moneylineRecordCandidate = !isBaseball && probability != null && probability >= moneylineProbabilityFloor
+              ? { predictionKey: p.key, index: p.lines.findIndex((item) => item.ticker === line.ticker), ticker: line.ticker, event: p.event, team: p.team, league: p.league, line: line.line, side: pass.side, probability, ask, payoutMultiple: payout, edge: ask != null ? probability - ask : null, strategy: mode, risk, marketType: 'moneyline-record', qualifiedAt: new Date().toISOString() }
               : null;
             const payoutPass = isBaseball || (payout != null && payout >= gate.payout);
             const probabilityPass = probability != null && probability >= probabilityFloor;
@@ -943,9 +943,9 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           verdict = 'REJECT';
           if (review?.interrogation) review.interrogation.risks = [...(review.interrogation.risks || []), 'Final matchup grade was below the A/B safety standard.'];
         }
-        if (candidate.marketType === 'moneyline-record' && verdict === 'KEEP' && (sideProbability < 0.90 || sideProbability <= candidate.ask)) {
+        if (candidate.marketType === 'moneyline-record' && verdict === 'KEEP' && sideProbability < 0.90) {
           verdict = 'REJECT';
-          if (review?.interrogation) review.interrogation.risks = [...(review.interrogation.risks || []), 'Money-Line Records require at least 90% final model probability and probability above the current market ask. Payout is not an eligibility filter.'];
+          if (review?.interrogation) review.interrogation.risks = [...(review.interrogation.risks || []), 'Money-Line Records require at least 90% final model probability. Market ask and payout are tracked but do not determine record eligibility.'];
         }
         const reviewed = { ...candidate, finalVerdict: verdict, finalProbabilityYes: finalProbability, finalSideProbability: sideProbability, finalEdge: sideProbability - candidate.ask, finalInterrogation: review, finalInterrogatedAt: new Date().toISOString(), finalReviewError: reviewError };
         interrogatedCandidates.push(reviewed);
