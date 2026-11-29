@@ -204,9 +204,11 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       'lines=' + (batchStatus.lines || 0),
       'pieceState=' + (seasonProfile.activePlayer === false ? 'inactive' : 'active'),
       'selection=' + (resolution.status || 'none'),
-      'selectedLines=' + selected.length,
+      'selectedLines=' + selected.map((line) => [line.side || 'YES', line.line ?? 'moneyline', line.ticker || 'no-ticker'].join(':')).join(', '),
+      'selectionResolution=' + JSON.stringify({ status: resolution.status || 'none', phase: resolution.phase || 'none', checkedGames: resolution.checkedGames || 0, scannedLines: resolution.scannedLines || 0, evaluatedSides: resolution.evaluatedSides || 0, qualifiedCandidates: resolution.qualifiedCandidates || 0, selectedGames: resolution.selectedGames || 0, keptCandidates: resolution.keptCandidates || 0, rejectedCandidates: resolution.rejectedCandidates || 0, reviewCandidates: resolution.reviewCandidates || 0, reason: resolution.reason || resolution.message || '' }),
       'quotaFilled=' + (pieceQuotaFilled ? 'yes' : 'no'),
-      'autoRetry=' + (autoRetryAt ? new Date(autoRetryAt).toISOString() : 'none')
+      'autoRetry=' + (autoRetryAt ? new Date(autoRetryAt).toISOString() : 'none'),
+      'pieceActivity=' + JSON.stringify(seasonProfile.activity || seasonProfile.activityLog || seasonProfile.pieceActivity || [])
     ].join(' · ');
     updateDebugEntries((old) => old[old.length - 1]?.message === detail
       ? old
@@ -260,12 +262,16 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
     })().catch((e) => { setMarketsLoaded(true); setError(e.message); });
   }, [root, season, week, scanRequest?.requestId]);
 
-  const { predictions } = useMemo(() => ({
-    predictions: computePredictions(markets).predictions.filter((p) =>
-      (['NFL', 'NBA', 'MLB'].includes(String(p.league).toUpperCase()) || selectedEntries.includes(p.key)) &&
-      (!seasonProfile?.strategy || p.strategy === seasonProfile.strategy)
-    ),
-  }), [markets, selectedEntries, seasonProfile?.strategy]);
+  const { predictions, moneylines } = useMemo(() => {
+    const filtered = computePredictions(markets);
+    return {
+      moneylines: filtered.moneylines,
+      predictions: filtered.predictions.filter((p) =>
+        (['NFL', 'NBA', 'MLB'].includes(String(p.league).toUpperCase()) || selectedEntries.includes(p.key)) &&
+        (!seasonProfile?.strategy || p.strategy === seasonProfile.strategy)
+      ),
+    };
+  }, [markets, selectedEntries, seasonProfile?.strategy]);
   const predictionDatasetSignature = JSON.stringify(predictions.map((p) => ({ key: p.key, event: p.event, opponent: eventOpponent(markets, p.event, p.team), gameTime: p.occurrenceTime || p.gameTime || null, lines: p.lines.map((line) => [line.ticker, line.line, line.yesAsk, line.noAsk]), recommended: p.recommended?.ticker || null })));
   
   // Restore the completed ladder from the user's meta caches when returning to
@@ -973,8 +979,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
         const moneylineFloor = Math.max(0.90, Math.min(0.99, 0.95 + riskOffset));
         const seenMoneylineTickers = new Set();
         const moneylineCandidates = [];
-        for (const market of markets) {
-          if (!/^KX(NFL|NBA|MLB)GAME-/.test(String(market.ticker || ''))) continue;
+        for (const market of moneylines) {
           if (seenMoneylineTickers.has(market.ticker)) continue;
           seenMoneylineTickers.add(market.ticker);
           const league = String(market.ticker).match(/^KX(NFL|NBA|MLB)GAME-/)?.[1] || '';
