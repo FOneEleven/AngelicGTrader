@@ -15,9 +15,12 @@ import SystemLogs from './components/SystemLogs';
 import GameDay from './components/GameDay';
 import PredictionHistory from './components/PredictionHistory';
 import SeasonPieceEntry from './components/SeasonPieceEntry';
-import { readSettings, writeSettings, readDashboardRecords, deleteTrade, listSeasonProfiles, updateSeasonProfile, advanceSeasonWeek, readSeasonTrades, appendTrade, clearDashboardRecords, readPlayBox, writePlayBox, updateTradeRecord, archiveInactivePiece, confirmedWalletReturns, reserveSeasonPiece, readNotifications, markNotificationChecked, addNotification, readBuyoutMonitorState, writeBuyoutMonitorState } from './lib/dataModel';
+import { readSettings, writeSettings, readDashboardRecords, deleteTrade, listSeasonProfiles, updateSeasonProfile, advanceSeasonWeek, readSeasonTrades, appendTrade, clearDashboardRecords, readPlayBox, writePlayBox, updateTradeRecord, updateQualifiedCandidate, archiveInactivePiece, confirmedWalletReturns, reserveSeasonPiece, readNotifications, markNotificationChecked, addNotification, readBuyoutMonitorState, writeBuyoutMonitorState } from './lib/dataModel';
 import { readCache, isCacheFresh, appendCacheBatch } from './lib/marketCache';
 import { fetchSportsMarkets, submitKalshiOrders, fetchGameScoreResolutions, fetchMarketResolutions, fetchKalshiOrderStatuses } from './lib/kalshi';
+import { fetchTeamStatistics } from './lib/sportsStats';
+import { fetchMLBTeamStatistics } from './lib/mlbStats';
+import { finalInterrogateCandidate } from './lib/finalInterrogation';
 
 const nav = [
   { label: 'Dashboard', icon: LayoutDashboard, group: 'WORKSPACE' },
@@ -453,9 +456,8 @@ export default function App() {
             monitoredProfiles.push(profile);
           }
         }
-        const activeProfiles = monitoredProfiles.filter((profile) =>
-          profile.activePlayer !== false && String(profile.status || 'active').toLowerCase() === 'active'
-        );
+        // Reserved pieces still own existing exposure and must remain monitored.
+        const activeProfiles = monitoredProfiles;
         const tradesByProfile = await Promise.all(activeProfiles.map(async (profile) => [profile, await readSeasonTrades(root, profile)]));
         const work = [];
         for (const [profile, trades] of tradesByProfile) {
@@ -481,7 +483,12 @@ export default function App() {
         // Refresh authoritative Kalshi market status/result first. A settled YES/NO
         // result takes precedence; scoreboard FINAL is the fallback for closed markets
         // whose settlement result has not propagated yet.
-        const tickers = [...new Set(work.map(({ trade }) => trade.ticker))];
+        const dashboardRecords = await readDashboardRecords(root);
+        const underReviewRecords = dashboardRecords.filter((record) => record.isQualifiedCandidate === true && (
+          String(record.finalVerdict || '').toUpperCase() === 'REVIEW' ||
+          ['review', 'under-review', 'under review'].includes(String(record.status || '').toLowerCase())
+        ));
+        const tickers = [...new Set([...work.map(({ trade }) => trade.ticker), ...underReviewRecords.map((record) => record.ticker)].filter(Boolean))];
         const marketByTicker = new Map();
         try {
           const markets = await fetchMarketResolutions(tickers);
@@ -489,6 +496,100 @@ export default function App() {
         } catch (error) {
           console.warn('Kalshi market resolution lookup failed:', error);
         }
+
+        const buyoutState = await readBuyoutMonitorState(root);
+        let buyoutStateChanged = false;
+        const monitorItems = [
+          ...work.map((entry) => ({ source: 'trade', trade: entry.trade, profile: entry.profile })),
+          ...underReviewRecords.map((record) => ({ source: 'record', trade: record, profile: monitoredProfiles.find((p) => p.id === record.seasonPieceId) || null })),
+        ];
+        for (const item of monitorItems) {
+          const trade = item.trade;
+          const quoteMarket = marketByTicker.get(trade.ticker);
+          if (!quoteMarket) continue;
+          const side = String(trade.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
+          const ask = Number(side === 'NO' ? quoteMarket.noAsk : quoteMarket.yesAsk);
+          const bid = Number(side === 'NO' ? quoteMarket.noBid : quoteMarket.yesBid);
+          if (!Number.isFinite(ask) || ask <= 0 || ask >= 1) continue;
+          const buyoutQuote = Number.isFinite(bid) && bid > 0 ? bid : ask;
+          const payoutMultiple = 1 / ask;
+          const key = String(trade.ticker) + '|' + side;
+          const previous = buyoutState[key] || {};
+          const delta = previous.buyoutQuote == null ? 0 : buyoutQuote - Number(previous.buyoutQuote);
+          const changePoints = delta * 100;
+          const arrow = delta > 0.0001 ? '↑' : delta < -0.0001 ? '↓' : '→';
+          const probabilityRaw = trade.finalSideProbability ?? trade.modelProbability ?? trade.probability;
+          const probability = probabilityRaw == null ? null : (Number(probabilityRaw) > 1 ? Number(probabilityRaw) / 100 : Number(probabilityRaw));
+          const highProbability = Number.isFinite(probability) && probability >= 0.95;
+          const signal = highProbability && payoutMultiple >= 1.03 && changePoints >= 5
+            ? (changePoints >= 6 ? 'alert' : 'warning') : '';
+          const updatedMetadata = {
+            buyoutQuote, buyoutPayoutMultiple: payoutMultiple, buyoutChangePoints: changePoints,
+            buyoutArrow: arrow, buyoutSignal: signal || previous.buyoutSignal || '',
+            buyoutCheckedAt: new Date().toISOString(),
+          };
+          buyoutState[key] = { ...previous, buyoutQuote, payoutMultiple, arrow };
+          buyoutStateChanged = true;
+          if (item.source === 'trade') await updateTradeRecord(root, trade.id, updatedMetadata).catch(() => {});
+          else await updateQualifiedCandidate(root, trade.id, updatedMetadata).catch(() => {});
+
+          if (!signal) continue;
+          const lastSignalAt = Date.parse(previous.lastSignalAt || '');
+          const alreadyNotified = previous.lastSignal === signal && Number.isFinite(lastSignalAt) && Date.now() - lastSignalAt < 2 * 60 * 60 * 1000;
+          if (alreadyNotified) continue;
+
+          let explanation = 'Live pace data unavailable';
+          try {
+            const league = String(trade.league || String(trade.ticker).match(/^KX(NFL|NBA|MLB)/)?.[1] || '').toUpperCase();
+            const team = trade.team || trade.marketTeam || '';
+            const opponent = trade.opponent || '';
+            const gameTime = trade.occurrenceTime || trade.gameTime || '';
+            if (team && opponent && ['NFL', 'NBA', 'MLB'].includes(league)) {
+              const stats = league === 'MLB'
+                ? await fetchMLBTeamStatistics({ team, opponent, gameTime })
+                : await fetchTeamStatistics({ league, team, opponent, season: new Date().getFullYear(), seasonType: '2' });
+              if (stats?.team && stats?.opponent) {
+                const probabilityYes = side === 'YES' ? probability : 1 - probability;
+                const marketInput = {
+                  ticker: trade.ticker, title: trade.market || trade.matchup || trade.ticker,
+                  league, team, opponent, line: trade.line ?? null,
+                  marketType: /^KX(NFL|NBA|MLB)GAME-/.test(String(trade.ticker)) ? 'moneyline' : 'team-total',
+                  yesAsk: quoteMarket.yesAsk, noAsk: quoteMarket.noAsk, yesBid: quoteMarket.yesBid, noBid: quoteMarket.noBid,
+                  occurrenceTime: gameTime, gameTime, closeTime: trade.closeTime || trade.expectedExpiration || quoteMarket.closeTime || '',
+                  expectedExpiration: trade.expectedExpiration || quoteMarket.expirationTime || '',
+                  status: quoteMarket.status || 'open', eventTicker: trade.event || '',
+                };
+                const review = await finalInterrogateCandidate({
+                  candidate: { ticker: trade.ticker, side, probability, ask, payoutMultiple, line: trade.line ?? null, league, team, opponent },
+                  market: marketInput,
+                  teamStats: { ...stats.team, modelInputs: stats.modelInputs, recentGames: stats.recentGames, dataQuality: stats.dataQuality },
+                  opponentStats: stats.opponent,
+                  baselinePrediction: { probabilityYes },
+                  pieceInstruction: 'BUYOUT ALERT PACE CHECK: Is this game unlikely to meet the expectation due to slow pacing? Explain in five words or fewer.',
+                  season: stats.season || new Date().getFullYear(), root, allowLiveMonitor: true,
+                });
+                explanation = String(review?.interrogation?.slowPaceExplanation || '').trim() || 'No slow-pace concern';
+                explanation = explanation.split(/\\s+/).slice(0, 5).join(' ');
+              }
+            }
+          } catch (error) { console.warn('Buyout alert pacing interrogation failed:', error); }
+          const severity = signal === 'alert' ? 'alert' : 'warning';
+          const changeText = (changePoints >= 0 ? '+' : '') + changePoints.toFixed(1) + ' pts';
+          await addNotification(root, {
+            type: 'buyout', severity,
+            title: (severity === 'alert' ? 'BUYOUT ALERT' : 'BUYOUT WARNING') + ' · ' + (trade.matchup || trade.market || trade.ticker),
+            message: side + ' buyout ' + arrow + ' ' + changeText + ' · payout ' + payoutMultiple.toFixed(2) + 'x · model ' + (probability * 100).toFixed(1) + '%',
+            explanation, ticker: trade.ticker, side, probability, payoutMultiple, changePoints,
+            dedupeKey: 'buyout-' + key + '-' + severity + '-' + Math.floor(Date.now() / (2 * 60 * 60 * 1000)),
+          });
+          buyoutState[key] = { ...buyoutState[key], lastSignal: signal, lastSignalAt: new Date().toISOString(), lastExplanation: explanation };
+          if (item.source === 'trade') await updateTradeRecord(root, trade.id, { ...updatedMetadata, buyoutSignal: signal, slowPaceExplanation: explanation }).catch(() => {});
+          else await updateQualifiedCandidate(root, trade.id, { ...updatedMetadata, buyoutSignal: signal, slowPaceExplanation: explanation }).catch(() => {});
+        }
+        if (buyoutStateChanged) await writeBuyoutMonitorState(root, buyoutState);
+        const refreshedNotifications = await readNotifications(root);
+        if (refreshedNotifications.length) setNotifications(refreshedNotifications);
+
         const scoreGames = work.map(({ trade }) => ({
           ticker: trade.ticker, league: trade.league,
           team: trade.team, opponent: trade.opponent,
