@@ -293,7 +293,7 @@ export async function readNotifications(root) {
 export async function writeNotifications(root, items) {
   const dir = await root.getDirectoryHandle(META, { create: true });
   const next = Array.isArray(items) ? items : [];
-  await writeText(dir, NOTIFICATIONS_FILE, JSON.stringify(next, null, 2) + '\\n');
+  await writeText(dir, NOTIFICATIONS_FILE, JSON.stringify(next, null, 2) + '\n');
   return next;
 }
 export async function addNotification(root, notification) {
