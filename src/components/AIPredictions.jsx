@@ -728,7 +728,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       const gate = { ...(gates[mode] || gates.standard) };
       if (risk === 'probability') { gate.payout = 1.20; }
       if (risk === 'value') { gate.probability = Math.max(0.5, gate.probability - 0.06); }
-      const moneylineProbabilityFloor = Math.max(0.90, Math.min(0.99, 0.95 + (risk === 'probability' ? 0.02 : risk === 'value' ? -0.02 : 0)));
+      const moneylineProbabilityFloor = 0.90;
       let scannedLines = 0;
       let evaluatedSides = 0;
       const selectionList = [];
@@ -830,14 +830,17 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
               break;
             }
             const candidate = qualifies(p, line, analysis, pass.side, stats);
-            const moneylineModeEligible = mode !== 'value' || (pieceQuotaFilled && Number(line.line) <= Math.min(Number(stats.team?.pointsPerGame) || Infinity, Number(stats.team?.recent5PPG) || Number(stats.team?.pointsPerGame) || Infinity) * 0.9);
-            const moneylineHighrollerEligible = mode !== 'highroller' || ((leagueFor(p) === 'NFL' && Number(stats.team?.pointsPerGame) >= 22 && Number(stats.opponent?.pointsAllowedPerGame) >= 22) || (leagueFor(p) === 'NBA' && Number(stats.team?.pointsPerGame) >= 110 && Number(stats.opponent?.pointsAllowedPerGame) >= 110));
-            const moneylineRecordCandidate = !candidate && !isBaseball && moneylineModeEligible && moneylineHighrollerEligible && probability != null && probability >= moneylineProbabilityFloor && ask != null && payout != null && payout >= 1.03 && payout <= 1.06 && probability > ask
+            // Money-Line Records are a byproduct of the normal team-total rung
+            // scan. Every non-MLB rung at 90%+ model probability is recorded,
+            // irrespective of the regular strategy payout threshold or current
+            // payout multiple, provided the model still beats the executable ask.
+            const moneylineRecordCandidate = !isBaseball && probability != null && probability >= moneylineProbabilityFloor && ask != null && probability > ask
               ? { predictionKey: p.key, index: p.lines.findIndex((item) => item.ticker === line.ticker), ticker: line.ticker, event: p.event, team: p.team, league: p.league, line: line.line, side: pass.side, probability, ask, payoutMultiple: payout, edge: probability - ask, strategy: mode, risk, marketType: 'moneyline-record', qualifiedAt: new Date().toISOString() }
               : null;
             const payoutPass = isBaseball || (payout != null && payout >= gate.payout);
             const probabilityPass = probability != null && probability >= probabilityFloor;
-            const lineResult = candidate ? (nflNoWeatherReview && probability < probabilityFloor ? 'QUALIFIED FOR WEATHER-AWARE NO REVIEW (baseline below floor; final weather/QB adjustment pending)' : 'QUALIFIED')
+            const lineResult = moneylineRecordCandidate ? 'MONEY-LINE RECORD · model probability ≥90% and above market ask'
+              : candidate ? (nflNoWeatherReview && probability < probabilityFloor ? 'QUALIFIED FOR WEATHER-AWARE NO REVIEW (baseline below floor; final weather/QB adjustment pending)' : 'QUALIFIED')
               : moneylineRecordCandidate ? 'MONEY-LINE RECORD · probability passed; regular payout failed; payout is 1.03×–1.06×'
               : ask == null ? 'ask unavailable'
               : !probabilityPass ? 'probability below floor'
@@ -851,7 +854,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
               : 'strategy filter rejected candidate';
             updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'LINE CHECK · ' + p.team + ' · ' + pass.side + ' ' + line.line + ' · probability=' + probabilityText + ' · payout=' + payoutText + ' · ' + floorsText + ' · result=' + lineResult + (ask == null ? ' · ask unavailable' : ' · ask=' + (ask * 100).toFixed(1) + '¢') }]);
             if (candidate || moneylineRecordCandidate) {
-              const selectedCandidate = candidate || moneylineRecordCandidate;
+              const selectedCandidate = moneylineRecordCandidate || candidate;
               selectionList.push(selectedCandidate);
               updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: (moneylineRecordCandidate ? 'MONEY-LINE RECORD CANDIDATE' : 'QUALIFIED') + ' · ' + p.team + ' · ' + pass.side + ' ' + line.line + ' · probability=' + Math.round(selectedCandidate.probability * 100) + '% · ask=' + Math.round(selectedCandidate.ask * 100) + '¢ · payout=' + selectedCandidate.payoutMultiple.toFixed(2) + 'x · final historical-score interrogation pending.' }]);
             }
@@ -941,9 +944,9 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           verdict = 'REJECT';
           if (review?.interrogation) review.interrogation.risks = [...(review.interrogation.risks || []), 'Final matchup grade was below the A/B safety standard.'];
         }
-        if (candidate.marketType === 'moneyline-record' && verdict === 'KEEP' && (sideProbability < moneylineProbabilityFloor || candidate.payoutMultiple < 1.03 || candidate.payoutMultiple > 1.06 || sideProbability <= candidate.ask)) {
+        if (candidate.marketType === 'moneyline-record' && verdict === 'KEEP' && (sideProbability < 0.90 || sideProbability <= candidate.ask)) {
           verdict = 'REJECT';
-          if (review?.interrogation) review.interrogation.risks = [...(review.interrogation.risks || []), 'Money-Line Records require the 95% probability floor adjusted by risk (probability +2 pp; value −2 pp), 1.03×–1.06× payout, and model probability above market ask.'];
+          if (review?.interrogation) review.interrogation.risks = [...(review.interrogation.risks || []), 'Money-Line Records require at least 90% final model probability and probability above the current market ask. Payout is not an eligibility filter.'];
         }
         const reviewed = { ...candidate, finalVerdict: verdict, finalProbabilityYes: finalProbability, finalSideProbability: sideProbability, finalEdge: sideProbability - candidate.ask, finalInterrogation: review, finalInterrogatedAt: new Date().toISOString(), finalReviewError: reviewError };
         interrogatedCandidates.push(reviewed);
