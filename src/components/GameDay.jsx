@@ -101,7 +101,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
       const entries = await Promise.all(nextProfiles.map(async (profile) => [profile.id, (await readSeasonTrades(root, profile)).map(enrichTimes)]));
       const map = Object.fromEntries(entries);
       const firstWeekProfiles = new Set();
-      for (const profile of [...nextProfiles]) {
+      for (let profile of [...nextProfiles]) {
         const profileTrades = map[profile.id] || [];
         const selectedLine = profile.selectedLines?.[0];
         const currentWeek = profile.nextScheduledWeek || 'week1';
