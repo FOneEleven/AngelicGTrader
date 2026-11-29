@@ -893,7 +893,7 @@ export default function App() {
           <LiveMarketScanner dataFolder={dataFolder} onActivity={handleActivity} onNavigate={setActive} />
         )}
         {active === 'AI Predictions' && (
-          <AIPredictions dataFolder={dataFolder} onActivity={handleActivity} scanRequest={scanRequest} onQueueSelection={handleAddToPlayBox} onScanResolved={handleScanResolved} onAnalyzePiece={handleRunActivePieceAnalysis} autoPlayActive={autoPlayLock} />
+          <AIPredictions dataFolder={dataFolder} onActivity={handleActivity} onNavigate={setActive} scanRequest={scanRequest} onQueueSelection={handleAddToPlayBox} onScanResolved={handleScanResolved} onAnalyzePiece={handleRunActivePieceAnalysis} autoPlayActive={autoPlayLock} />
         )}
         {active === 'Prediction History' && (
           <PredictionHistory dataFolder={dataFolder} refreshKey={refreshKey} />
