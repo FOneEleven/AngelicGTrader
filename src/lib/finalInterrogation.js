@@ -31,6 +31,11 @@ export async function finalInterrogateCandidate({ candidate, market, teamStats, 
     opponent: market.opponent || candidate.opponent || opponentStats.name || '',
     eventStart,
     eventId: market.eventId || market.eventTicker || market.eventName || '',
+    // Historical loss evidence is threshold- and side-specific; never reuse a
+    // matchup-only cached review for a different rung or opposite position.
+    marketType: market.marketType || 'team-total',
+    line: market.line ?? candidate.line ?? null,
+    side: String(candidate.side || '').toUpperCase(),
     allowLiveMonitor,
     teamStats, opponentStats, pieceInstruction, season,
   };
