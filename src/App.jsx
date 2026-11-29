@@ -402,12 +402,13 @@ export default function App() {
         );
         let committed = activeLive.reduce((sum, profile) =>
           sum + Math.max(0, Number(profile.originalAllocation ?? profile.initialBalance ?? profile.balance ?? profile.quotaValue) || 0), 0);
-        if (committed <= balance + 0.005) return;
+        const allocationCeiling = Math.max(0, balance - 0.01);
+        if (committed <= allocationCeiling + 0.005) return;
         const newestFirst = [...activeLive].sort((a, b) =>
           Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '') || Number(b.season) - Number(a.season));
         const moved = [];
         for (const profile of newestFirst) {
-          if (cancelled || committed <= balance + 0.005) break;
+          if (cancelled || committed <= allocationCeiling + 0.005) break;
           const allocation = Math.max(0, Number(profile.originalAllocation ?? profile.initialBalance ?? profile.balance ?? profile.quotaValue) || 0);
           const updated = await reserveSeasonPiece(root, profile.id, 'Kalshi balance protection');
           committed -= allocation;
