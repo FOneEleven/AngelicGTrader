@@ -99,25 +99,11 @@ function bucketByExpectedResolution(items, getRecord = (item) => item) {
 }
 
 function groupQualifiedReviewLadders(records) {
-  const groups = new Map();
-  for (const record of records) {
-    if (!record.isQualifiedCandidate) continue;
-    const key = [
-      record.seasonPieceId || 'unassigned',
-      record.season ?? '',
-      record.week || '',
-      record.matchup || record.event || record.market || record.ticker || record.id,
-    ].join('|');
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(record);
-  }
-  return [...groups.entries()].map(([key, lines]) => ({
-    key,
-    lines: lines.sort((a, b) =>
-      (Number(a.line) - Number(b.line)) ||
-      String(a.side || '').localeCompare(String(b.side || '')) ||
-      (Date.parse(a.timestamp || '') - Date.parse(b.timestamp || ''))
-    ),
+  // Each saved recommendation is its own record card. Never merge separate
+  // rung checks, even when ticker, matchup, side, or piece are duplicates.
+  return records.filter((record) => record.isQualifiedCandidate).map((record) => ({
+    key: String(record.id || [record.seasonPieceId, record.ticker, record.side, record.timestamp].join('|')),
+    lines: [record],
   })).sort((a, b) => Date.parse(b.lines[0]?.timestamp || '') - Date.parse(a.lines[0]?.timestamp || ''));
 }
 
@@ -125,6 +111,8 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
   const [records, setRecords] = useState([]);
   const [recordsExpanded, setRecordsExpanded] = useState(false);
   const [moneyLineRecordsExpanded, setMoneyLineRecordsExpanded] = useState(false);
+  const [recordBucketExpanded, setRecordBucketExpanded] = useState({});
+  const [moneyLineBucketExpanded, setMoneyLineBucketExpanded] = useState({});
   const [upcomingMatches, setUpcomingMatches] = useState([]);
   const [seasonProfiles, setSeasonProfiles] = useState([]);
   const [pieceEarnings, setPieceEarnings] = useState({});
@@ -256,7 +244,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     } finally { setPlacingRecordId(''); }
   }
 
-  const isMoneyLineRecord = (record) => /^KX[A-Z0-9]+GAME-/.test(String(record.ticker || '')) || /money.?line|game winner|to win/i.test(String(record.market || ''));
+  const isMoneyLineRecord = (record) => record.marketType === 'moneyline-record' || /^KX[A-Z0-9]+GAME-/.test(String(record.ticker || '')) || /money.?line|game winner|to win/i.test(String(record.market || ''));
   const moneyLineRecords = records.filter(isMoneyLineRecord);
   const regularRecords = records.filter((record) => !isMoneyLineRecord(record));
   const qualifiedLadders = groupQualifiedReviewLadders(regularRecords);
@@ -293,7 +281,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       ? Number(r.finalSideProbability) * 100
       : r.modelProbability != null ? Number(r.modelProbability) * 100 : Number(r.probability);
     return <tr key={r.id}>
-      <td>{r.isQualifiedCandidate ? <>{r.line ?? '—'}{r.buyoutArrow && <small className={`buyout-trend ${r.buyoutArrow === '↑' ? 'up' : r.buyoutArrow === '↓' ? 'down' : ''}`}>{r.buyoutArrow} {Number(r.buyoutChangePoints || 0).toFixed(1)} pts</small>}{r.buyoutSignal && <strong className={`buyout-flag ${r.buyoutSignal}`}>! {String(r.buyoutSignal).toUpperCase()} · {r.slowPaceExplanation || 'Pacing review pending'}</strong>}</> : new Date(r.timestamp).toLocaleString()}</td>
+      <td>{r.isQualifiedCandidate ? <>{r.line ?? '—'}{Array.isArray(r.ladderLines) && r.ladderLines.length > 1 && <div className="record-ladder-slider" style={{display:'flex',alignItems:'center',gap:6,marginTop:5}}><input type="range" min="0" max={r.ladderLines.length - 1} step="1" value={Math.max(0,r.ladderLines.findIndex((item) => item.ticker === r.ticker))} disabled aria-label={'Saved ladder rung ' + r.line + ' ' + r.side}/><small>{r.side} · {r.line}</small></div>}{r.buyoutArrow && <small className={`buyout-trend ${r.buyoutArrow === '↑' ? 'up' : r.buyoutArrow === '↓' ? 'down' : ''}`}>{r.buyoutArrow} {Number(r.buyoutChangePoints || 0).toFixed(1)} pts</small>}{r.buyoutSignal && <strong className={`buyout-flag ${r.buyoutSignal}`}>! {String(r.buyoutSignal).toUpperCase()} · {r.slowPaceExplanation || 'Pacing review pending'}</strong>}</> : new Date(r.timestamp).toLocaleString()}</td>
       {!r.isQualifiedCandidate && <td>{r.matchup}</td>}
       {!r.isQualifiedCandidate && <td>{r.market}</td>}
       <td>{r.side}</td>
@@ -362,8 +350,8 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
         {records.length ? (
           <div className="records-ladder-list" style={{display:'grid',gap:14}}>
             {bucketedQualifiedLadders.map((bucket) => <React.Fragment key={bucket.key}>
-              <section className="panel resolution-bucket-heading"><div className="panel-heading"><div><h3>{bucket.label}</h3><p>{bucket.items.length} matchup ladder{bucket.items.length === 1 ? '' : 's'} · expected-resolution window</p></div></div></section>
-              {bucket.items.map((ladder) => {
+              <section className="panel resolution-bucket-heading"><div className="panel-heading"><div><h3>{bucket.label}</h3><p>{bucket.items.length} saved record{bucket.items.length === 1 ? '' : 's'} · expected-resolution window</p></div><button className="secondary-btn" aria-expanded={!!recordBucketExpanded[bucket.key]} onClick={() => setRecordBucketExpanded((old) => ({ ...old, [bucket.key]: !old[bucket.key] }))}>{recordBucketExpanded[bucket.key] ? 'Collapse bucket' : 'Expand bucket'}</button></div></section>
+              {recordBucketExpanded[bucket.key] && bucket.items.map((ladder) => {
                 const first = ladder.lines[0];
                 const sourcePiece = seasonProfiles.find((piece) => piece.id === first.seasonPieceId);
                 return <section className="panel qualified-record-ladder" key={ladder.key} style={{padding:14}}>
@@ -397,8 +385,8 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
             <button className="secondary-btn" aria-expanded={moneyLineRecordsExpanded} onClick={() => setMoneyLineRecordsExpanded((value) => !value)}>{moneyLineRecordsExpanded ? 'Collapse Money-Line-Records' : 'Expand Money-Line-Records'}</button></div>
           {moneyLineRecordsExpanded && (moneyLineRecords.length ? <div className="records-ladder-list" style={{display:'grid',gap:14}}>
             {bucketedMoneyLineLadders.map((bucket) => <React.Fragment key={'moneyline-' + bucket.key}>
-              <section className="panel resolution-bucket-heading"><div className="panel-heading"><div><h3>{bucket.label}</h3><p>{bucket.items.length} money-line matchup ladder{bucket.items.length === 1 ? '' : 's'} · expected-resolution window</p></div></div></section>
-              {bucket.items.map((ladder) => <section className="panel qualified-record-ladder" key={ladder.key} style={{padding:14}}><div className="panel-heading"><div><h3 style={{margin:0}}>{ladder.lines[0].matchup || ladder.lines[0].event || ladder.lines[0].market || 'Money-line matchup'}</h3><p>{ladder.lines.length} qualified money-line records</p></div></div>
+              <section className="panel resolution-bucket-heading"><div className="panel-heading"><div><h3>{bucket.label}</h3><p>{bucket.items.length} Money-Line record{bucket.items.length === 1 ? '' : 's'} · expected-resolution window</p></div><button className="secondary-btn" aria-expanded={!!moneyLineBucketExpanded[bucket.key]} onClick={() => setMoneyLineBucketExpanded((old) => ({ ...old, [bucket.key]: !old[bucket.key] }))}>{moneyLineBucketExpanded[bucket.key] ? 'Collapse bucket' : 'Expand bucket'}</button></div></section>
+              {moneyLineBucketExpanded[bucket.key] && bucket.items.map((ladder) => <section className="panel qualified-record-ladder" key={ladder.key} style={{padding:14}}><div className="panel-heading"><div><h3 style={{margin:0}}>{ladder.lines[0].matchup || ladder.lines[0].event || ladder.lines[0].market || 'Money-line matchup'}</h3><p>{ladder.lines.length} qualified money-line records</p></div></div>
                 <div className="table-wrap"><table><thead><tr><th>LINE</th><th>SIDE</th><th>MODEL / FINAL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>VERDICT</th><th>PLACE BET</th><th>ACTION</th></tr></thead><tbody>{ladder.lines.map(renderRecordRow)}</tbody></table></div></section>)}
             </React.Fragment>)}
             {bucketedOrdinaryMoneyLineRecords.map((bucket) => <section className="panel" key={'other-moneyline-' + bucket.key} style={{padding:14}}><div className="panel-heading"><h3>Other money-line records · {bucket.label}</h3></div><div className="table-wrap"><table><thead><tr><th>RECORDED</th><th>MATCHUP</th><th>MARKET</th><th>SIDE</th><th>MODEL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>STATUS</th><th>PLACE BET</th><th>ACTION</th></tr></thead><tbody>{bucket.items.map(renderRecordRow)}</tbody></table></div></section>)}
