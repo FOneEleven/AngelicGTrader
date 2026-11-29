@@ -1104,7 +1104,7 @@ export default function App() {
           <GameDay dataFolder={dataFolder} refreshKey={refreshKey} onActivity={handleActivity} onStartWeek={handleStartWeek} onNavigate={setActive} />
         )}
         {active === 'Season Manager' && (
-          <Recommendations dataFolder={dataFolder} paperMode={paperMode} kalshiAccount={kalshiAccount} onModeChange={handlePaperToggle} onActivity={handleActivity} onStartWeek={handleStartWeek} onNavigate={setActive} />
+          <Recommendations dataFolder={dataFolder} refreshKey={refreshKey} paperMode={paperMode} kalshiAccount={kalshiAccount} onModeChange={handlePaperToggle} onActivity={handleActivity} onStartWeek={handleStartWeek} onNavigate={setActive} />
         )}
         {active !== 'Dashboard'
           && active !== 'Live Market Scanner'
