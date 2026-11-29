@@ -522,8 +522,8 @@ export default function App() {
           const windowStartQuote = windowExpired ? (previous.buyoutQuote == null ? buyoutQuote : Number(previous.buyoutQuote)) : Number(previous.windowStartQuote ?? previous.buyoutQuote ?? buyoutQuote);
           const delta = buyoutQuote - windowStartQuote;
           const deltaPoints = delta * 100;
-          const changePoints = Math.abs(deltaPoints) > 0.0001 ? deltaPoints : Number(previous.changePoints) || 0;
-          const arrow = delta > 0.0001 ? '↑' : delta < -0.0001 ? '↓' : (previous.arrow || '→');
+          const changePoints = windowExpired ? 0 : Math.abs(deltaPoints) > 0.0001 ? deltaPoints : Number(previous.changePoints) || 0;
+          const arrow = windowExpired ? '→' : delta > 0.0001 ? '↑' : delta < -0.0001 ? '↓' : (previous.arrow || '→');
           const probabilityRaw = trade.finalSideProbability ?? trade.modelProbability ?? trade.probability;
           const probability = probabilityRaw == null ? null : (Number(probabilityRaw) > 1 ? Number(probabilityRaw) / 100 : Number(probabilityRaw));
           const originalAllocation = Math.max(0, Number(item.profile?.originalAllocation ?? item.profile?.balance ?? 0));
