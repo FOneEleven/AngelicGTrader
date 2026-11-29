@@ -433,7 +433,33 @@ function marketIsClosed(market, allowLiveMonitor = false) {
   return ['closed', 'settled', 'final', 'inactive', 'suspended', 'cancelled', 'canceled'].includes(status);
 }
 
-async function finalInterrogate(body) {
+async function historicalScoringEvidence(teamStats, line, side) {
+  const games = Array.isArray(teamStats?.recentGames) ? teamStats.recentGames : [];
+  const scoreOf = (game) => {
+    for (const key of ['pointsScored', 'pointsFor', 'teamScore', 'scoreFor', 'runsScored', 'runsFor']) {
+      const value = Number(game?.[key]);
+      if (Number.isFinite(value)) return value;
+    }
+    return null;
+  };
+  const scored = games.map((game) => ({ game, score: scoreOf(game) })).filter((item) => item.score != null);
+  const scores = scored.map((item) => item.score);
+  const threshold = Number(line);
+  if (!Number.isFinite(threshold) || !scores.length) {
+    return { available: false, sampleSize: scores.length, minimum: scores.length ? Math.min(...scores) : null, maximum: scores.length ? Math.max(...scores) : null, selectedSide: side, losingOutcomeObserved: null, losingOutcomeCount: null, losingOutcomeRate: null, reason: 'No verified historical team scoring sample with usable point totals.' };
+  }
+  // YES loses at or below the threshold; NO loses above it.
+  const losing = side === 'NO' ? scores.filter((score) => score > threshold) : scores.filter((score) => score <= threshold);
+  return {
+    available: true, sampleSize: scores.length, minimum: Math.min(...scores), maximum: Math.max(...scores),
+    selectedSide: side, threshold, losingOutcomeObserved: losing.length > 0,
+    losingOutcomeCount: losing.length, losingOutcomeRate: losing.length / scores.length,
+    gameDates: scored.filter((item) => side === 'NO' ? item.score > threshold : item.score <= threshold)
+      .map((item) => item.game?.date || item.game?.gameDate || item.game?.startDate || null).filter(Boolean).slice(0, 10),
+  };
+}
+
+function finalInterrogate(body) {
   const market = body.market || {};
   const candidate = body.candidate || {};
   const teamStats = body.teamStats || {};
@@ -558,6 +584,7 @@ async function finalInterrogate(body) {
       risk: candidate.risk || '',
     },
     teamStatistics: teamStats,
+    historicalScoringEvidence: historicalScoringEvidence(teamStats, market.line ?? candidate.line, String(candidate.side || 'YES').toUpperCase()),
     opponentStatistics: opponentStats,
     season: body.season || null,
     pieceInstruction: String(body.pieceInstruction || '').slice(0, 2000),
@@ -590,7 +617,11 @@ CONTRACT-TYPE INTERROGATION:
 - For marketType="moneyline", evaluate whether the named team wins the game. YES means that team wins; NO means it does not win. Do not interpret the contract as a team scoring total, do not apply a points/runs threshold, and do not use a missing line as a defect.
 - For moneylines, challenge the team-win probability using the selected team's and opponent's overall strength, recent performance, matchup, availability, venue/home-away context when verified, and scoreboard evidence. Explicitly address overtime and the sport's tie/settlement rules where applicable.
 - Keep probabilityYes as the probability the named team wins, independent of Kalshi ask or payout. The caller converts this to the selected YES/NO side probability.
-- For marketType="team-total", preserve the existing exact team-total interpretation and its line-specific reasoning.
+- For marketType="team-total", preserve the exact threshold and inspect historicalScoringEvidence before assigning probability.
+- Interpret historicalScoringEvidence.selectedSide and losingOutcomeObserved literally: YES loses on a historical team score at or below the line; NO loses on a historical team score above the line.
+- Compare the exact line with historical minimum and maximum, sample size, count and frequency of games that would have lost this exact side. Use this evidence to adjust probability in the direction supported by the observed frequency; do not ignore a historical loss example and do not invent one.
+- If the historical sample is unavailable or has no usable exact scores, mark historical scoring as unverified in missingData and do not return KEEP for automatic selection. If no historical game in the sample would have lost the selected side, explicitly say that no historical loss outcome was observed; do not treat that as proof of impossibility or claim certainty.
+- Include the historical minimum, maximum, sample size, losing-game count, and resulting probability adjustment in reasoning.
 
 MOTIVATION ADJUSTMENTS — PRESERVE THESE EXISTING RULES:
 - Start with candidateBaseline.probabilityYes as the base probability and independently challenge it.
@@ -731,6 +762,7 @@ MATCHUP AND VERDICT:
       teamPercentile: result.teamPercentile,
       opponentPercentile: result.opponentPercentile,
       motivationAdjustmentPoints: expectedMotivationAdjustment,
+      historicalScoringEvidence: input.historicalScoringEvidence,
       motivationAssessment: result.motivationAssessment,
       baseProbabilityYes,
       finalProbabilityYes: result.probabilityYes,
