@@ -2,7 +2,7 @@
 import { META } from './dataFolder';
 
 const FILE = 'final-interrogation-cache.txt';
-export const FINAL_INTERROGATION_TTL_MS = 7 * 60 * 1000;
+export const FINAL_INTERROGATION_TTL_MS = 2 * 60 * 60 * 1000;
 
 function fingerprint(value) {
   const text = JSON.stringify(value);
