@@ -216,6 +216,12 @@ async function getKalshiMarketsHandler(context, req) {
           settlementValue: market.settlement_value_dollars ?? market.settlement_value ?? null,
           closeTime: market.close_time || '',
           expirationTime: market.expected_expiration_time || '',
+          yesAsk: market.yes_ask_dollars ?? (market.yes_ask == null ? null : Number(market.yes_ask) / 100),
+          yesBid: market.yes_bid_dollars ?? (market.yes_bid == null ? null : Number(market.yes_bid) / 100),
+          noAsk: market.no_ask_dollars ?? (market.no_ask == null ? null : Number(market.no_ask) / 100),
+          noBid: market.no_bid_dollars ?? (market.no_bid == null ? null : Number(market.no_bid) / 100),
+          lastPrice: market.last_price_dollars ?? (market.last_price == null ? null : Number(market.last_price) / 100),
+          volume24h: market.volume_24h_fp ?? market.volume_24h ?? 0,
         };
       }));
       context.res = { status: 200, headers: corsHeaders, body: JSON.stringify({ markets, fetchedAt: new Date().toISOString() }) };
