@@ -398,7 +398,7 @@ export default function App() {
         const profiles = await listSeasonProfiles(root);
         const activeLive = profiles.filter((profile) =>
           profile.paperMode !== true && profile.status !== 'reserve' &&
-          profile.activePlayer !== false && String(profile.status || 'active') === 'active'
+          String(profile.status || 'active') === 'active'
         );
         let committed = activeLive.reduce((sum, profile) =>
           sum + Math.max(0, Number(profile.originalAllocation ?? profile.initialBalance ?? profile.balance ?? profile.quotaValue) || 0), 0);
@@ -811,6 +811,12 @@ export default function App() {
     if (!dataFolder?.handle || !playBox.length || committingPlayBox) return;
     if (playBox.some((item) => item.paper !== true) && !kalshiAccount?.connected) {
       window.alert('Connect Kalshi before committing live Play Box items. No live orders were sent.');
+      return;
+    }
+    const liveQueuedAllocation = playBox.filter((item) => item.paper !== true).reduce((sum, item) => sum + Math.max(0, Number(item.allocation) || 0), 0);
+    const liveWalletBalance = Math.max(0, Number(kalshiAccount?.balanceDollars) || 0);
+    if (liveQueuedAllocation > liveWalletBalance + 0.005) {
+      window.alert('The live Play Box allocation (' + liveQueuedAllocation.toFixed(2) + ') exceeds the available Kalshi balance (' + liveWalletBalance.toFixed(2) + '). Move pieces to Reserve or reduce the queued allocation before committing.');
       return;
     }
     const ladderContracts = new Map();
