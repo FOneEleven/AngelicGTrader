@@ -515,7 +515,10 @@ export default function App() {
           const payoutMultiple = 1 / ask;
           const key = String(trade.ticker) + '|' + side;
           const previous = buyoutState[key] || {};
-          const delta = previous.buyoutQuote == null ? 0 : buyoutQuote - Number(previous.buyoutQuote);
+          const previousWindowAt = Date.parse(previous.windowStartedAt || '');
+          const windowExpired = !Number.isFinite(previousWindowAt) || Date.now() - previousWindowAt >= 2 * 60 * 60 * 1000;
+          const windowStartQuote = windowExpired ? (previous.buyoutQuote == null ? buyoutQuote : Number(previous.buyoutQuote)) : Number(previous.windowStartQuote ?? previous.buyoutQuote ?? buyoutQuote);
+          const delta = buyoutQuote - windowStartQuote;
           const deltaPoints = delta * 100;
           const changePoints = Math.abs(deltaPoints) > 0.0001 ? deltaPoints : Number(previous.changePoints) || 0;
           const arrow = delta > 0.0001 ? '↑' : delta < -0.0001 ? '↓' : (previous.arrow || '→');
@@ -538,7 +541,7 @@ export default function App() {
             slowPaceExplanation: previousSignalFresh ? (previous.lastExplanation || 'Pacing review pending') : '',
             buyoutCheckedAt: new Date().toISOString(),
           };
-          buyoutState[key] = { ...previous, buyoutQuote, payoutMultiple, arrow, changePoints };
+          buyoutState[key] = { ...previous, buyoutQuote, payoutMultiple, arrow, changePoints, windowStartQuote, windowStartedAt: windowExpired ? new Date().toISOString() : previous.windowStartedAt };
           buyoutStateChanged = true;
           if (item.source === 'trade') await updateTradeRecord(root, trade.id, updatedMetadata).catch(() => {});
           else await updateQualifiedCandidate(root, trade.id, updatedMetadata).catch(() => {});
