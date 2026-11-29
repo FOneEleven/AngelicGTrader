@@ -457,6 +457,7 @@ async function finalInterrogate(body) {
   }
 
   const liveEvent = scoreboard.event;
+  const pacingMonitor = String(body.pieceInstruction || '').includes('BUYOUT ALERT PACE CHECK');
   if (scoreboard.status === 'FINAL') {
     return eligibilityResult(
       'REJECT',
@@ -465,7 +466,7 @@ async function finalInterrogate(body) {
       scoreboard,
     );
   }
-  if (scoreboard.status === 'LIVE') {
+  if (scoreboard.status === 'LIVE' && !pacingMonitor) {
     return eligibilityResult(
       'REJECT',
       'Live scoreboard confirms this exact game is already in progress. No pregame position is eligible.',
@@ -473,7 +474,7 @@ async function finalInterrogate(body) {
       scoreboard,
     );
   }
-  if (scoreboard.status !== 'PRE') {
+  if (scoreboard.status !== 'PRE' && !(pacingMonitor && scoreboard.status === 'LIVE')) {
     return eligibilityResult(
       'REVIEW',
       'The exact event was found, but the scoreboard did not provide a definitive PRE status. Status: ' + scoreboard.status,
@@ -496,7 +497,9 @@ async function finalInterrogate(body) {
     );
   }
   const delayed = scoreboardStartMs <= Date.now();
-  const weather = await fetchGameWeather(league, liveEvent).catch(e => ({available:false,reason:e.message||String(e),penaltyPoints:0}));
+  const weather = pacingMonitor
+    ? { available: false, reason: 'Live buyout pacing review; pregame weather adjustment not applied.', penaltyPoints: 0 }
+    : await fetchGameWeather(league, liveEvent).catch(e => ({available:false,reason:e.message||String(e),penaltyPoints:0}));
   const startingQbContext = league === 'NFL' ? await fetchStartingQbContext(liveEvent, team, opponent) : null;
 
   const apiKey = process.env.OPENAI_API_KEY;
