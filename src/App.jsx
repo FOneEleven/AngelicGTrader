@@ -21,6 +21,7 @@ import { fetchSportsMarkets, submitKalshiOrders, fetchGameScoreResolutions, fetc
 import { fetchTeamStatistics } from './lib/sportsStats';
 import { fetchMLBTeamStatistics } from './lib/mlbStats';
 import { finalInterrogateCandidate } from './lib/finalInterrogation';
+import { analyzeMarket } from './lib/analyzeMarket';
 import { teamStatsCacheKey, getCachedTeamStats, setCachedTeamStats } from './lib/teamStatsCache';
 
 const nav = [
@@ -598,7 +599,13 @@ export default function App() {
           String(record.finalVerdict || '').toUpperCase() === 'REVIEW' ||
           ['review', 'under-review', 'under review', 'qualified-review'].includes(String(record.status || '').toLowerCase())
         ));
-        const tickers = [...new Set([...work.map(({ trade }) => trade.ticker), ...underReviewRecords.map((record) => record.ticker)].filter(Boolean))];
+        const moneyLineMonitorRecords = dashboardRecords.filter((record) =>
+          record.isQualifiedCandidate === true &&
+          record.marketType === 'moneyline-record' &&
+          record.ticker &&
+          !['closed', 'resolved', 'settled', 'final', 'won', 'lost'].includes(String(record.status || '').toLowerCase())
+        );
+        const tickers = [...new Set([...work.map(({ trade }) => trade.ticker), ...underReviewRecords.map((record) => record.ticker), ...moneyLineMonitorRecords.map((record) => record.ticker)].filter(Boolean))];
         const marketByTicker = new Map();
         try {
           const markets = await fetchMarketResolutions(tickers);
@@ -614,6 +621,8 @@ export default function App() {
             entry.trade.orderId && (Number(entry.trade.fillCount) > 0 || Number(orderById.get(entry.trade.orderId)?.fill_count) > 0)
           )).map((entry) => ({ source: 'trade', trade: entry.trade, profile: entry.profile })),
           ...underReviewRecords.map((record) => ({ source: 'record', trade: record, profile: monitoredProfiles.find((p) => p.id === record.seasonPieceId) || null })),
+          ...moneyLineMonitorRecords.filter((record) => !underReviewRecords.some((review) => review.id === record.id))
+            .map((record) => ({ source: 'record', trade: record, profile: monitoredProfiles.find((p) => p.id === record.seasonPieceId) || null })),
         ];
         for (const item of monitorItems) {
           const trade = item.trade;
@@ -641,7 +650,7 @@ export default function App() {
           const worthRatio = originalAllocation > 0 ? currentWorth / originalAllocation : 1;
           const worthCondition = worthRatio >= 3 ? '3x' : worthRatio >= 2 ? '2x' : worthRatio >= 1 ? 'break-even' : 'pre-even';
           const riskSetting = item.profile?.riskByWorthCondition?.[worthCondition] || item.profile?.riskPreference || trade.risk || 'balanced';
-          const probabilityFloor = riskSetting === 'probability' ? 0.97 : riskSetting === 'value' ? 0.93 : 0.95;
+          const probabilityFloor = trade.marketType === 'moneyline-record' ? 0.90 : (riskSetting === 'probability' ? 0.97 : riskSetting === 'value' ? 0.93 : 0.95);
           const highProbability = Number.isFinite(probability) && probability >= probabilityFloor;
           const signal = highProbability && payoutMultiple >= 1.03 && deltaPoints >= 5
             ? (deltaPoints >= 6 ? 'alert' : 'warning') : '';
@@ -681,30 +690,58 @@ export default function App() {
               }
               const stats = statsEntry?.data;
               if (stats?.team && stats?.opponent) {
-                const probabilityYes = side === 'YES' ? probability : 1 - probability;
                 const marketInput = {
                   ticker: trade.ticker, title: trade.market || trade.matchup || trade.ticker,
                   league, team, opponent, line: trade.line ?? null,
-                  marketType: /^KX(NFL|NBA|MLB)GAME-/.test(String(trade.ticker)) ? 'moneyline' : 'team-total',
+                  marketType: trade.marketType === 'moneyline-record' || /^KX(NFL|NBA|MLB)GAME-/.test(String(trade.ticker)) ? 'moneyline' : 'team-total',
                   yesAsk: quoteMarket.yesAsk, noAsk: quoteMarket.noAsk, yesBid: quoteMarket.yesBid, noBid: quoteMarket.noBid,
                   occurrenceTime: gameTime, gameTime, closeTime: trade.closeTime || trade.expectedExpiration || quoteMarket.closeTime || '',
                   expectedExpiration: trade.expectedExpiration || quoteMarket.expirationTime || '',
-                  status: quoteMarket.status || 'open', eventTicker: trade.event || '',
+                  status: quoteMarket.status || 'open', marketStatus: quoteMarket.status || 'open',
+                  eventTicker: trade.event || '',
                 };
-                const review = await finalInterrogateCandidate({
-                  candidate: { ticker: trade.ticker, side, probability, ask, payoutMultiple, line: trade.line ?? null, league, team, opponent },
+                // A payout warning/alert is a re-analysis trigger, not just a pace annotation.
+                // Rebuild the base probability from current ESPN inputs, then interrogate it again.
+                const freshAnalysis = await analyzeMarket({
                   market: marketInput,
                   teamStats: { ...stats.team, modelInputs: stats.modelInputs, recentGames: stats.recentGames, dataQuality: stats.dataQuality },
                   opponentStats: stats.opponent,
-                  baselinePrediction: { probabilityYes },
-                  pieceInstruction: 'BUYOUT ALERT PACE CHECK: Is this game unlikely to meet the expectation due to slow pacing? Explain in five words or fewer.',
+                  context: { trigger: 'payout-movement-' + signal, currentPayoutMultiple: payoutMultiple, payoutChangePoints: changePoints, scoreboardContext: 'Re-evaluate with current event status and score; do not assume pregame.' },
+                  pieceInstruction: 'PAYOUT MOVEMENT ' + signal.toUpperCase() + ': Recalculate the selected proposition probability from current evidence. Do not use payout movement as probability evidence.',
+                });
+                const refreshedProbabilityYes = Number(freshAnalysis.prediction.probabilityYes);
+                const refreshedSideProbability = side === 'YES' ? refreshedProbabilityYes : 1 - refreshedProbabilityYes;
+                const review = await finalInterrogateCandidate({
+                  candidate: { ticker: trade.ticker, side, probability: refreshedSideProbability, ask, payoutMultiple, line: trade.line ?? null, league, team, opponent },
+                  market: marketInput,
+                  teamStats: { ...stats.team, modelInputs: stats.modelInputs, recentGames: stats.recentGames, dataQuality: stats.dataQuality },
+                  opponentStats: stats.opponent,
+                  baselinePrediction: freshAnalysis.prediction,
+                  pieceInstruction: 'BUYOUT ALERT REANALYSIS: Reassess probability using current event state, score, pace, and available statistics. Return the refreshed probability; explain any slow-pace concern in five words or fewer.',
                   season: stats.season || new Date().getFullYear(), root, allowLiveMonitor: true,
                 });
-                explanation = String(review?.interrogation?.slowPaceExplanation || '').trim() || 'No slow-pace concern';
+                const finalProbabilityYes = Number(review?.interrogation?.probabilityYes);
+                const finalSideProbability = Number.isFinite(finalProbabilityYes)
+                  ? (side === 'YES' ? finalProbabilityYes : 1 - finalProbabilityYes)
+                  : refreshedSideProbability;
+                const probabilityPatch = {
+                  modelProbability: refreshedSideProbability,
+                  probability: refreshedSideProbability,
+                  finalSideProbability,
+                  finalInterrogation: review,
+                  finalVerdict: review.verdict,
+                  finalInterrogatedAt: new Date().toISOString(),
+                  singleLineAnalyzedAt: new Date().toISOString(),
+                  analysisBlocked: false,
+                  analysisTrigger: 'payout-movement-' + signal,
+                };
+                if (item.source === 'trade') await updateTradeRecord(root, trade.id, probabilityPatch);
+                else await updateQualifiedCandidate(root, trade.id, probabilityPatch);
+                explanation = String(review?.interrogation?.slowPaceExplanation || '').trim() || 'Probability refreshed from current evidence';
                 explanation = explanation.split(/\s+/).slice(0, 5).join(' ');
               }
             }
-          } catch (error) { console.warn('Buyout alert pacing interrogation failed:', error); }
+          } catch (error) { console.warn('Payout-triggered probability reanalysis failed:', error); }
           const severity = signal === 'alert' ? 'alert' : 'warning';
           changed = true;
           const changeText = (changePoints >= 0 ? '+' : '') + changePoints.toFixed(1) + ' pts';
