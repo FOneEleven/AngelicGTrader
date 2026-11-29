@@ -486,7 +486,7 @@ export default function App() {
         const dashboardRecords = await readDashboardRecords(root);
         const underReviewRecords = dashboardRecords.filter((record) => record.isQualifiedCandidate === true && (
           String(record.finalVerdict || '').toUpperCase() === 'REVIEW' ||
-          ['review', 'under-review', 'under review'].includes(String(record.status || '').toLowerCase())
+          ['review', 'under-review', 'under review', 'qualified-review'].includes(String(record.status || '').toLowerCase())
         ));
         const tickers = [...new Set([...work.map(({ trade }) => trade.ticker), ...underReviewRecords.map((record) => record.ticker)].filter(Boolean))];
         const marketByTicker = new Map();
