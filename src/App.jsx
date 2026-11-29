@@ -516,8 +516,8 @@ export default function App() {
           const key = String(trade.ticker) + '|' + side;
           const previous = buyoutState[key] || {};
           const delta = previous.buyoutQuote == null ? 0 : buyoutQuote - Number(previous.buyoutQuote);
-          const changePoints = delta * 100;
-          const arrow = delta > 0.0001 ? '↑' : delta < -0.0001 ? '↓' : '→';
+          const changePoints = Math.abs(delta) > 0.0001 ? delta * 100 : Number(previous.changePoints) || 0;
+          const arrow = delta > 0.0001 ? '↑' : delta < -0.0001 ? '↓' : (previous.arrow || '→');
           const probabilityRaw = trade.finalSideProbability ?? trade.modelProbability ?? trade.probability;
           const probability = probabilityRaw == null ? null : (Number(probabilityRaw) > 1 ? Number(probabilityRaw) / 100 : Number(probabilityRaw));
           const highProbability = Number.isFinite(probability) && probability >= 0.95;
@@ -531,7 +531,7 @@ export default function App() {
             slowPaceExplanation: previousSignalFresh ? (previous.lastExplanation || 'Pacing review pending') : '',
             buyoutCheckedAt: new Date().toISOString(),
           };
-          buyoutState[key] = { ...previous, buyoutQuote, payoutMultiple, arrow };
+          buyoutState[key] = { ...previous, buyoutQuote, payoutMultiple, arrow, changePoints };
           buyoutStateChanged = true;
           if (item.source === 'trade') await updateTradeRecord(root, trade.id, updatedMetadata).catch(() => {});
           else await updateQualifiedCandidate(root, trade.id, updatedMetadata).catch(() => {});
