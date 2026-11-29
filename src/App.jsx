@@ -644,7 +644,7 @@ export default function App() {
           const changePoints = windowExpired ? 0 : Math.abs(deltaPoints) > 0.0001 ? deltaPoints : Number(previous.changePoints) || 0;
           const arrow = windowExpired ? '→' : delta > 0.0001 ? '↑' : delta < -0.0001 ? '↓' : (previous.arrow || '→');
           const probabilityRaw = trade.finalSideProbability ?? trade.modelProbability ?? trade.probability;
-          const probability = probabilityRaw == null ? null : (Number(probabilityRaw) > 1 ? Number(probabilityRaw) / 100 : Number(probabilityRaw));
+          let probability = probabilityRaw == null ? null : (Number(probabilityRaw) > 1 ? Number(probabilityRaw) / 100 : Number(probabilityRaw));
           const originalAllocation = Math.max(0, Number(item.profile?.originalAllocation ?? item.profile?.balance ?? 0));
           const currentWorth = Math.max(0, Number(item.profile?.currentWorth ?? originalAllocation));
           const worthRatio = originalAllocation > 0 ? currentWorth / originalAllocation : 1;
@@ -724,6 +724,7 @@ export default function App() {
                 const finalSideProbability = Number.isFinite(finalProbabilityYes)
                   ? (side === 'YES' ? finalProbabilityYes : 1 - finalProbabilityYes)
                   : refreshedSideProbability;
+                probability = finalSideProbability;
                 const probabilityPatch = {
                   modelProbability: refreshedSideProbability,
                   probability: refreshedSideProbability,
