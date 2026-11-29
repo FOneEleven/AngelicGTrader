@@ -89,7 +89,9 @@ function groupQualifiedReviewLadders(records) {
 
 function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, paperMode, onNavigate, onActivity, onStartWeek, onAnalyzePiece, onRunSingleLineAnalysis, playBox = [], onAddToPlayBox, onRemoveFromPlayBox, onCommitPlayBox, committingPlayBox, kalshiConnected = false }) {
   const [records, setRecords] = useState([]);
-  const [recordsExpanded, setRecordsExpanded] = useState(true);
+  const [recordsExpanded, setRecordsExpanded] = useState(false);
+  const [moneyLineRecordsExpanded, setMoneyLineRecordsExpanded] = useState(false);
+  const [upcomingMatches, setUpcomingMatches] = useState([]);
   const [seasonProfiles, setSeasonProfiles] = useState([]);
   const [pieceEarnings, setPieceEarnings] = useState({});
   const [pieceCommitments, setPieceCommitments] = useState({});
@@ -144,6 +146,14 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
         setPieceEarnings(Object.fromEntries(pieceEntries.map((entry) => [entry.id, entry.earnings])));
         setPieceCommitments(Object.fromEntries(pieceEntries.map((entry) => [entry.id, entry.committed])));
         setCommittedLines(pieceEntries.flatMap((entry) => entry.committedTrades));
+        const upcoming = pieceEntries.flatMap((entry) => {
+          const profile = entry.profile;
+          const trades = entry.committedTrades.map((trade) => ({ ...trade, profileName: profile.name }));
+          const selected = (profile.selectedLines || []).filter((line) => line?.ticker).map((line) => ({ ...line, id: 'selected-' + profile.id + '-' + line.ticker, profileId: profile.id, profileName: profile.name, gameTime: line.gameTime || line.occurrenceTime || line.eventTime || null, status: line.playBoxStatus === 'committed' ? 'Committed' : 'Selected' }));
+          return [...trades, ...selected];
+        }).filter((match) => { const time = Date.parse(match.gameTime || match.occurrenceTime || match.eventTime || ''); return Number.isFinite(time) && time >= Date.now(); })
+          .sort((a, b) => Date.parse(a.gameTime || a.occurrenceTime || a.eventTime) - Date.parse(b.gameTime || b.occurrenceTime || b.eventTime));
+        setUpcomingMatches(upcoming);
       }
       if (!cancelled) {
         setRecords(all.filter((item) => !['dashboard-record', 'play-box'].includes(item.source)).map((item) => {
@@ -209,8 +219,13 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     } finally { setPlacingRecordId(''); }
   }
 
-  const qualifiedLadders = groupQualifiedReviewLadders(records);
-  const ordinaryRecords = records.filter((record) => !record.isQualifiedCandidate);
+  const isMoneyLineRecord = (record) => /^KX(NFL|NBA|MLB)GAME-/.test(String(record.ticker || '')) || /money.?line|game winner|to win/i.test(String(record.market || ''));
+  const moneyLineRecords = records.filter(isMoneyLineRecord);
+  const regularRecords = records.filter((record) => !isMoneyLineRecord(record));
+  const qualifiedLadders = groupQualifiedReviewLadders(regularRecords);
+  const ordinaryRecords = regularRecords.filter((record) => !record.isQualifiedCandidate);
+  const moneyLineLadders = groupQualifiedReviewLadders(moneyLineRecords);
+  const ordinaryMoneyLineRecords = moneyLineRecords.filter((record) => !record.isQualifiedCandidate);
   const renderRecordRow = (r) => {
     const price = Number(r.price);
     const payout = price > 0 ? (100 / price).toFixed(2) + 'x' : '—';
@@ -333,6 +348,15 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
         ) : <div className="empty-state"><div className="empty-icon"><ClipboardList size={22}/></div><b>No records yet</b><span>Run an analysis to populate this Records box with qualified matchup ladders.</span><div style={{display:'flex',gap:10,justifyContent:'center',flexWrap:'wrap',marginTop:12}}><button className="primary-btn" onClick={() => onNavigate?.('AI Predictions')}><BrainCircuit size={15}/> Run Analysis</button>{seasonProfiles.length === 0 && <button className="secondary-btn" onClick={() => onNavigate?.('Season Manager')}><ClipboardList size={15}/> Season Manager</button>}</div></div>}
         <div className="table-foot"><span>Saved locally in your season/week records</span><span>{qualifiedLadders.length} ladders · {records.length} records</span></div>
         </>}
+        <div className="money-line-records-section">
+          <div className="panel-heading dashboard-records-heading"><div><h3>Money-Line-Records · {moneyLineRecords.length}</h3><p>Game-winner and money-line records, separate from the main matchup ladders.</p></div>
+            <button className="secondary-btn" aria-expanded={moneyLineRecordsExpanded} onClick={() => setMoneyLineRecordsExpanded((value) => !value)}>{moneyLineRecordsExpanded ? 'Collapse Money-Line-Records' : 'Expand Money-Line-Records'}</button></div>
+          {moneyLineRecordsExpanded && (moneyLineRecords.length ? <div className="records-ladder-list" style={{display:'grid',gap:14}}>
+            {moneyLineLadders.map((ladder) => <section className="panel qualified-record-ladder" key={ladder.key} style={{padding:14}}><div className="panel-heading"><div><h3 style={{margin:0}}>{ladder.lines[0].matchup || ladder.lines[0].event || ladder.lines[0].market || 'Money-line matchup'}</h3><p>{ladder.lines.length} qualified money-line records</p></div></div>
+              <div className="table-wrap"><table><thead><tr><th>LINE</th><th>SIDE</th><th>MODEL / FINAL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>VERDICT</th><th>PLACE BET</th><th>ACTION</th></tr></thead><tbody>{ladder.lines.map(renderRecordRow)}</tbody></table></div></section>)}
+            {ordinaryMoneyLineRecords.length > 0 && <section className="panel" style={{padding:14}}><div className="panel-heading"><h3>Other money-line records</h3></div><div className="table-wrap"><table><thead><tr><th>RECORDED</th><th>MATCHUP</th><th>MARKET</th><th>SIDE</th><th>MODEL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>STATUS</th><th>PLACE BET</th><th>ACTION</th></tr></thead><tbody>{ordinaryMoneyLineRecords.map(renderRecordRow)}</tbody></table></div></section>}
+          </div> : <div className="empty-state"><b>No money-line records yet</b><span>Game-winner records will appear here.</span></div>)}
+        </div>
       </section>
     </div>
     <section className="season-pieces-section">
@@ -346,6 +370,13 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
         onAnalyze={onAnalyzePiece}
         onNavigate={onNavigate}
       />)}</div> : <div className="season-pieces-empty">No season pieces yet. Create your first one in Season Manager.</div>}
+    </section>
+    <section className="panel dashboard-upcoming-matches">
+      <div className="panel-heading"><div><h2>Upcoming matches · {upcomingMatches.length}</h2><p>Upcoming committed and selected season-piece matchups, ordered by start time.</p></div></div>
+      {upcomingMatches.length ? <div className="dashboard-upcoming-carousel">{upcomingMatches.map((match) => <article className="dashboard-upcoming-card" key={match.id || match.ticker}>
+        <small>{match.profileName || 'Season piece'} · {match.status || 'Scheduled'}</small><b>{match.matchup || match.event || match.team || match.market || match.ticker}</b>
+        <span>{match.market || match.side || 'Matchup'}{match.line != null ? ' · ' + match.line : ''}</span><time>{new Date(match.gameTime || match.occurrenceTime || match.eventTime).toLocaleString()}</time>
+      </article>)}</div> : <div className="empty-state"><b>No upcoming matches</b><span>Matches with a future start time will appear here when assigned to a season piece.</span></div>}
     </section>
     <LatestActivity dataFolder={dataFolder} filter={activityFilter} onFilterChange={onActivityFilter} key={refreshKey} />
   </>;
