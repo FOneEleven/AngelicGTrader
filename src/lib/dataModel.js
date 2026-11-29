@@ -274,9 +274,9 @@ export async function restoreSeasonPiece(root, profileId) {
   const profile = (await listSeasonProfiles(root)).find((item) => item.id === profileId);
   if (!profile) throw new Error('Season piece not found: ' + profileId);
   if (profile.status !== 'reserve') throw new Error('Only reserved pieces can be restored.');
-  if (profile.selectedLines?.some((line) => line?.ticker)) throw new Error('Remove the piece’s existing selection before restoring it to Active.');
+  const hasPendingSelection = profile.selectedLines?.some((line) => line?.ticker);
   const updated = await updateSeasonProfile(root, profileId, {
-    status: 'active', activePlayer: true, reservedAt: null, reserveReason: null,
+    status: 'active', activePlayer: !hasPendingSelection, reservedAt: null, reserveReason: null,
     restoredAt: new Date().toISOString(),
   });
   await appendActivity(root, 'PIECE_RESTORED', updated.name + ' returned to Active');
