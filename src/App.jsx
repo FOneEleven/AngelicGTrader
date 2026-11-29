@@ -118,6 +118,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
   const [pieceEarnings, setPieceEarnings] = useState({});
   const [pieceCommitments, setPieceCommitments] = useState({});
   const [selectedPieceByRecord, setSelectedPieceByRecord] = useState({});
+  const [recordRungIndex, setRecordRungIndex] = useState({});
   const [placingRecordId, setPlacingRecordId] = useState('');
   const [recordActionMessage, setRecordActionMessage] = useState({});
   const [committedLines, setCommittedLines] = useState([]);
@@ -256,8 +257,46 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
   const bucketedOrdinaryRecords = bucketByExpectedResolution(ordinaryRecords);
   const bucketedOrdinaryMoneyLineRecords = bucketByExpectedResolution(ordinaryMoneyLineRecords);
   const renderRecordRow = (r) => {
-    const price = Number(r.price);
-    const savedPayout = r.payoutMultiple != null && Number.isFinite(Number(r.payoutMultiple)) ? Number(r.payoutMultiple) : null;
+    const ladderLines = Array.isArray(r.ladderLines) ? r.ladderLines : [];
+    const originalIndex = Math.max(0, ladderLines.findIndex((item) => item.ticker === r.ticker));
+    const selectedIndex = Math.max(0, Math.min(
+      Number.isInteger(recordRungIndex[r.id]) ? recordRungIndex[r.id] : originalIndex,
+      Math.max(0, ladderLines.length - 1)
+    ));
+    const selectedRung = ladderLines[selectedIndex] || null;
+    const isOriginalRung = !selectedRung || selectedRung.ticker === r.ticker;
+    const selectedAskRaw = selectedRung
+      ? (String(r.side || 'YES').toUpperCase() === 'NO' ? selectedRung.noAsk : selectedRung.yesAsk)
+      : null;
+    const selectedAsk = Number.isFinite(Number(selectedAskRaw)) ? Number(selectedAskRaw) : null;
+    const rungProbability = selectedRung?.sideProbability != null
+      ? Number(selectedRung.sideProbability)
+      : selectedRung?.modelProbabilityYes != null
+        ? (String(r.side || 'YES').toUpperCase() === 'NO' ? 1 - Number(selectedRung.modelProbabilityYes) : Number(selectedRung.modelProbabilityYes))
+        : null;
+    const savedFinalProbability = isOriginalRung && r.finalSideProbability != null
+      ? Number(r.finalSideProbability)
+      : null;
+    const modelProbabilityValue = savedFinalProbability != null
+      ? savedFinalProbability
+      : rungProbability != null ? rungProbability
+      : r.modelProbability != null ? Number(r.modelProbability)
+      : Number(r.probability) / 100;
+    const displayRecord = {
+      ...r,
+      ticker: selectedRung?.ticker || r.ticker,
+      line: selectedRung?.line ?? r.line,
+      price: selectedAsk != null ? Math.round(selectedAsk * 100) : Number(r.price),
+      modelProbability: modelProbabilityValue,
+      finalSideProbability: savedFinalProbability,
+      marketProbability: selectedAsk ?? r.marketProbability,
+      payoutMultiple: selectedAsk != null && selectedAsk > 0 ? 1 / selectedAsk : r.payoutMultiple,
+      analysisBlocked: isOriginalRung ? r.analysisBlocked : true,
+      finalVerdict: isOriginalRung ? r.finalVerdict : 'REVIEW',
+      finalInterrogation: isOriginalRung ? r.finalInterrogation : null,
+    };
+    const price = Number(displayRecord.price);
+    const savedPayout = displayRecord.payoutMultiple != null && Number.isFinite(Number(displayRecord.payoutMultiple)) ? Number(displayRecord.payoutMultiple) : null;
     const payout = savedPayout != null ? savedPayout.toFixed(2) + 'x' : price > 0 ? (100 / price).toFixed(2) + 'x' : '—';
     const eligiblePieces = seasonProfiles.filter((p) =>
       p.activePlayer !== false &&
@@ -272,30 +311,32 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     const committed = selectedPiece ? pieceCommitments[selectedPiece.id] === true : false;
     const alreadyCommittedInMode = committedLines.some((trade) =>
       trade.paper === paperMode &&
-      trade.ticker === r.ticker &&
-      trade.side === String(r.side || '').toUpperCase()
+      trade.ticker === displayRecord.ticker &&
+      trade.side === String(displayRecord.side || '').toUpperCase()
     );
     const queuedForPiece = playBox.some((item) => item.profileId === selectedId && item.sourceRecordId === r.id);
-    const reviewAllowsQueue = !r.isQualifiedCandidate || !r.analysisBlocked;
-    const canQueueSelection = !!selectedPiece && reviewAllowsQueue && !committed && !alreadyCommittedInMode && !queuedForPiece && !!r.ticker && price > 0 && price < 100 && (selectedPiece.paperMode === true || kalshiConnected);
-    const modelProbability = r.finalSideProbability != null
-      ? Number(r.finalSideProbability) * 100
-      : r.modelProbability != null ? Number(r.modelProbability) * 100 : Number(r.probability);
+    const reviewAllowsQueue = !displayRecord.isQualifiedCandidate || !displayRecord.analysisBlocked;
+    const canQueueSelection = !!selectedPiece && reviewAllowsQueue && !committed && !alreadyCommittedInMode && !queuedForPiece && !!displayRecord.ticker && price > 0 && price < 100 && (selectedPiece.paperMode === true || kalshiConnected);
+    const reasonData = displayRecord.finalInterrogation?.interrogation || {};
+    const verdictReason = isOriginalRung
+      ? (reasonData.summary || reasonData.verdictReason || reasonData.reason || displayRecord.finalInterrogation?.summary || reasonData.risks?.[0] || reasonData.missingData?.[0] || displayRecord.finalReviewError || '')
+      : 'Different ladder rung selected · run single-line analysis to refresh its final verdict';
     return <tr key={r.id}>
-      <td>{r.isQualifiedCandidate ? <>{r.line ?? '—'}{Array.isArray(r.ladderLines) && r.ladderLines.length > 1 && <div className="record-ladder-slider" style={{display:'flex',alignItems:'center',gap:6,marginTop:5}}><input type="range" min="0" max={r.ladderLines.length - 1} step="1" value={Math.max(0,r.ladderLines.findIndex((item) => item.ticker === r.ticker))} disabled aria-label={'Saved ladder rung ' + r.line + ' ' + r.side}/><small>{r.side} · {r.line}</small></div>}{r.buyoutArrow && <small className={`buyout-trend ${r.buyoutArrow === '↑' ? 'up' : r.buyoutArrow === '↓' ? 'down' : ''}`}>{r.buyoutArrow} {Number(r.buyoutChangePoints || 0).toFixed(1)} pts</small>}{r.buyoutSignal && <strong className={`buyout-flag ${r.buyoutSignal}`}>! {String(r.buyoutSignal).toUpperCase()} · {r.slowPaceExplanation || 'Pacing review pending'}</strong>}</> : new Date(r.timestamp).toLocaleString()}</td>
+      <td>{r.isQualifiedCandidate ? <>{displayRecord.line ?? '—'}{ladderLines.length > 0 && <div className="record-ladder-slider" style={{display:'flex',alignItems:'center',gap:6,marginTop:5}}><input type="range" min="0" max={Math.max(0,ladderLines.length - 1)} step="1" value={selectedIndex} onChange={(event) => setRecordRungIndex((old) => ({ ...old, [r.id]: Number(event.target.value) }))} aria-label={'Select ladder rung for ' + (r.matchup || r.team || r.ticker)}/><small>{displayRecord.side} · {displayRecord.line}</small></div>}{r.buyoutArrow && <small className={`buyout-trend ${r.buyoutArrow === '↑' ? 'up' : r.buyoutArrow === '↓' ? 'down' : ''}`}>{r.buyoutArrow} {Number(r.buyoutChangePoints || 0).toFixed(1)} pts</small>}{r.buyoutSignal && <strong className={`buyout-flag ${r.buyoutSignal}`}>! {String(r.buyoutSignal).toUpperCase()} · {r.slowPaceExplanation || 'Pacing review pending'}</strong>}</> : new Date(r.timestamp).toLocaleString()}</td>
       {!r.isQualifiedCandidate && <td>{r.matchup}</td>}
       {!r.isQualifiedCandidate && <td>{r.market}</td>}
-      <td><select value={String(r.side || 'YES').toUpperCase()} disabled aria-label={'Saved side ' + r.side}><option value="YES">YES</option><option value="NO">NO</option></select></td>
-      <td>{Number.isFinite(modelProbability) ? Math.round(modelProbability) + '%' : '—'}</td>
-      <td>{r.price}¢</td><td>{payout}</td>
-      <td><span className="status-pill">{r.isQualifiedCandidate ? (r.analysisBlocked ? 'BLOCKED · ANALYSIS STALE' : (r.finalVerdict || 'OPEN')) : (r.status || 'open')}</span></td>
+      <td><span>{String(displayRecord.side || 'YES').toUpperCase()}</span></td>
+      <td>{Number.isFinite(modelProbabilityValue) ? Math.round(modelProbabilityValue * 100) + '%' : '—'}</td>
+      <td>{displayRecord.price}¢</td><td>{payout}</td>
+      <td><span className="status-pill">{displayRecord.isQualifiedCandidate ? (displayRecord.analysisBlocked ? 'BLOCKED · ANALYSIS STALE' : (displayRecord.finalVerdict || 'OPEN')) : (displayRecord.status || 'open')}</span></td>
+      <td>{verdictReason || 'No summary reason returned by Final Interrogation.'}</td>
       <td><div className="record-place-control">
         <select value={selectedId} onChange={(event) => setSelectedPieceByRecord((old) => ({ ...old, [r.id]: event.target.value }))}>
           <option value="">Select piece</option>
           {eligiblePieces.map((p) => <option key={p.id} value={p.id}>{p.name + ' · ' + (p.paperMode ? 'Paper' : 'Live') + ' · ' + String.fromCharCode(36) + Number(p.originalAllocation ?? p.initialBalance ?? p.balance ?? p.quotaValue).toFixed(2)}</option>)}
         </select>
-        <button className="secondary-btn" disabled={!selectedPiece || placingRecordId === r.id || alreadyCommittedInMode || queuedForPiece || !canQueueSelection} onClick={() => placeDashboardRecord(r)}>{placingRecordId === r.id ? 'Adding…' : queuedForPiece ? 'In Play Box' : r.isQualifiedCandidate && !reviewAllowsQueue ? 'Review only' : selectedPiece ? 'Add to Play Box' : 'Select piece'}</button>
-        {r.isQualifiedCandidate && !reviewAllowsQueue && <button className="secondary-btn" disabled={!(selectedPiece || seasonProfiles.find((p) => p.activePlayer !== false)) || placingRecordId === r.id} onClick={() => onRunSingleLineAnalysis?.(selectedPiece || seasonProfiles.find((p) => p.activePlayer !== false), r)}>Run single-line analysis</button>}
+        <button className="secondary-btn" disabled={!selectedPiece || placingRecordId === r.id || alreadyCommittedInMode || queuedForPiece || !canQueueSelection} onClick={() => placeDashboardRecord(displayRecord)}>{placingRecordId === r.id ? 'Adding…' : queuedForPiece ? 'In Play Box' : displayRecord.isQualifiedCandidate && !reviewAllowsQueue ? 'Review only' : selectedPiece ? 'Add to Play Box' : 'Select piece'}</button>
+        {displayRecord.isQualifiedCandidate && !reviewAllowsQueue && <button className="secondary-btn" disabled={!(selectedPiece || seasonProfiles.find((p) => p.activePlayer !== false)) || placingRecordId === r.id} onClick={() => onRunSingleLineAnalysis?.(selectedPiece || seasonProfiles.find((p) => p.activePlayer !== false), displayRecord)}>Run single-line analysis</button>}
         {recordActionMessage[r.id] && <small className="record-action-message">{recordActionMessage[r.id]}</small>}
         {committed && <small className="record-action-message">Piece already committed this week.</small>}
         {queuedForPiece && <small className="record-action-message">This piece is in the Play Box.</small>}
@@ -364,7 +405,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
                     <span className="status-pill">Qualified review ladder</span>
                   </div>
                   <div className="table-wrap"><table>
-                    <thead><tr><th>LINE</th><th>SIDE</th><th>MODEL / FINAL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>VERDICT</th><th>PLACE BET</th><th>ACTION</th></tr></thead>
+                    <thead><tr><th>LINE</th><th>SIDE</th><th>MODEL / FINAL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>VERDICT</th><th>VERDICT REASON</th><th>PLACE BET</th><th>ACTION</th></tr></thead>
                     <tbody>{ladder.lines.map(renderRecordRow)}</tbody>
                   </table></div>
                 </section>;
@@ -373,7 +414,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
             {bucketedOrdinaryRecords.map((bucket) => <section className="panel" key={'other-' + bucket.key} style={{padding:14}}>
               <div className="panel-heading"><div><h3 style={{margin:0}}>Other records · {bucket.label}</h3><p>{bucket.items.length} non-qualified prediction records in this resolution window.</p></div><button className="secondary-btn" aria-expanded={!!recordBucketExpanded['other-' + bucket.key]} onClick={() => setRecordBucketExpanded((old) => ({ ...old, ['other-' + bucket.key]: !old['other-' + bucket.key] }))}>{recordBucketExpanded['other-' + bucket.key] ? 'Collapse bucket' : 'Expand bucket'}</button></div>
               {recordBucketExpanded['other-' + bucket.key] && <div className="table-wrap"><table>
-                <thead><tr><th>RECORDED</th><th>MATCHUP</th><th>MARKET</th><th>SIDE</th><th>MODEL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>STATUS</th><th>PLACE BET</th><th>ACTION</th></tr></thead>
+                <thead><tr><th>RECORDED</th><th>MATCHUP</th><th>MARKET</th><th>SIDE</th><th>MODEL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>STATUS</th><th>VERDICT REASON</th><th>PLACE BET</th><th>ACTION</th></tr></thead>
                 <tbody>{bucket.items.map(renderRecordRow)}</tbody>
               </table></div>}
             </section>)}
