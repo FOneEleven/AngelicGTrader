@@ -147,7 +147,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       if (!cancelled) {
         setRecords(all.filter((item) => !['dashboard-record', 'play-box'].includes(item.source)).map((item) => {
           const analyzedAt = Date.parse(item.singleLineAnalyzedAt || item.finalInterrogatedAt || item.timestamp || '');
-          const stale = item.isQualifiedCandidate === true && (!Number.isFinite(analyzedAt) || Date.now() - analyzedAt >= 10 * 60 * 1000);
+          const stale = item.isQualifiedCandidate === true && (!Number.isFinite(analyzedAt) || Date.now() - analyzedAt >= 2 * 60 * 60 * 1000);
           return { ...item, analysisBlocked: stale };
         }));
       }
@@ -159,7 +159,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     const timer = window.setInterval(() => setRecords((old) => old.map((item) => {
       if (!item.isQualifiedCandidate) return item;
       const analyzedAt = Date.parse(item.singleLineAnalyzedAt || item.finalInterrogatedAt || item.timestamp || '');
-      const stale = !Number.isFinite(analyzedAt) || Date.now() - analyzedAt >= 10 * 60 * 1000;
+      const stale = !Number.isFinite(analyzedAt) || Date.now() - analyzedAt >= 2 * 60 * 60 * 1000;
       return { ...item, analysisBlocked: stale };
     })), 15000);
     return () => window.clearInterval(timer);
