@@ -337,7 +337,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     </div>
     <section className="season-pieces-section">
       <div className="season-pieces-heading"><div><h2>Season pieces</h2><p>Shared season-piece entries. Open a piece to edit its strategy and message it.</p></div><span>{seasonProfiles.filter((item) => item.activePlayer !== false).length} active</span></div>
-      {seasonProfiles.length ? <div className="season-pieces-grid">{seasonProfiles.map((profile) => <SeasonPieceEntry
+      {seasonProfiles.length ? <div className="season-pieces-grid game-day-piece-carousel">{seasonProfiles.map((profile) => <SeasonPieceEntry
         key={profile.id}
         profile={profile}
         earnings={pieceEarnings[profile.id] || 0}
