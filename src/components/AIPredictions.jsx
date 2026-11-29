@@ -239,17 +239,10 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
     (async () => {
       let cached = await readCache(root);
       let cachedMarkets = cached.markets || [];
-      const hasUpcomingGameWinner = cachedMarkets.some((market) =>
-        /^KX(NFL|NBA|MLB)GAME-/.test(String(market.ticker || '')) &&
-        ['open', 'active'].includes(String(market.status || '').toLowerCase()) &&
-        Date.parse(market.occurrenceTime || '') > Date.now()
-      );
-      // Older market-cache batches predate game-winner contracts. Refresh the
-      // same GetKalshiMarkets source once when no upcoming game-winner is cached.
       const refreshForAnalysis = !!scanRequest?.requestId &&
         scanRequest.mode !== 'single-line' &&
         lastSharedMarketRefreshRequestRef.current !== scanRequest.requestId;
-      if (!hasUpcomingGameWinner || refreshForAnalysis) {
+      if (refreshForAnalysis) {
         if (refreshForAnalysis) lastSharedMarketRefreshRequestRef.current = scanRequest.requestId;
         try {
           const refreshedMarkets = await fetchSportsMarkets();
@@ -264,12 +257,6 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       }
       setMarkets(cachedMarkets);
       setMarketsLoaded(true);
-      const cachedMoneylines = cachedMarkets.filter((market) =>
-        /^KX(NFL|NBA|MLB)GAME-/.test(String(market.ticker || '')) &&
-        ['open', 'active'].includes(String(market.status || '').toLowerCase()) &&
-        Date.parse(market.occurrenceTime || '') > Date.now()
-      );
-      updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'MONEYLINE MARKET CACHE · found ' + cachedMoneylines.length + ' upcoming game-winner contracts in the shared Kalshi market cache. The off-time check evaluates these against the populated AI Prediction ladders; no separate feed request.' }]);
       setSelectedEntries(await readAIPredictionSelections(root));
       const settings = await readSettings(root);
       setPaperMode(!!settings.paperMode);
@@ -298,19 +285,19 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
     })().catch((e) => { setMarketsLoaded(true); setError(e.message); });
   }, [root, season, week, scanRequest?.requestId]);
 
-  const { predictions, moneylines } = useMemo(() => {
+  const { predictions } = useMemo(() => {
     const filtered = computePredictions(markets);
     const ordered = filtered.predictions.filter((p) =>
       (['NFL', 'NBA', 'MLB'].includes(String(p.league).toUpperCase()) || selectedEntries.includes(p.key)) &&
       (!seasonProfile?.strategy || p.strategy === seasonProfile.strategy)
     ).sort((a, b) => {
-      const at = Date.parse(a.occurrenceTime || a.gameTime || '') || Infinity;
-      const bt = Date.parse(b.occurrenceTime || b.gameTime || '') || Infinity;
+      const at = Date.parse(a.occurrenceTime || '') || Infinity;
+      const bt = Date.parse(b.occurrenceTime || '') || Infinity;
       return at - bt || String(a.key).localeCompare(String(b.key));
     });
-    return { moneylines: filtered.moneylines, predictions: ordered };
+    return { predictions: ordered };
   }, [markets, selectedEntries, seasonProfile?.strategy]);
-  const predictionDatasetSignature = JSON.stringify({ predictions: predictions.map((p) => ({ key: p.key, event: p.event, opponent: eventOpponent(markets, p.event, p.team), gameTime: p.occurrenceTime || p.gameTime || null, lines: p.lines.map((line) => [line.ticker, line.line, line.yesAsk, line.noAsk]), recommended: p.recommended?.ticker || null })), moneylines: moneylines.map((m) => [m.ticker, m.yesAsk, m.noAsk, m.occurrenceTime, m.expectedExpiration, m.closeTime]) });
+  const predictionDatasetSignature = JSON.stringify({ predictions: predictions.map((p) => ({ key: p.key, event: p.event, opponent: eventOpponent(markets, p.event, p.team), gameTime: p.occurrenceTime || null, lines: p.lines.map((line) => [line.ticker, line.line, line.yesAsk, line.noAsk]), recommended: p.recommended?.ticker || null })) });
   
   // Restore the completed ladder from the user's meta caches when returning to
   // this page. This path is read-only: it never requests ESPN or AnalyzeMarket.
@@ -416,8 +403,8 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       try {
         const currentSeason = new Date().getFullYear();
         const orderedPredictions = [...predictions].sort((a, b) => {
-        const at = Date.parse(a.occurrenceTime || a.gameTime || '') || Infinity;
-        const bt = Date.parse(b.occurrenceTime || b.gameTime || '') || Infinity;
+        const at = Date.parse(a.occurrenceTime || '') || Infinity;
+        const bt = Date.parse(b.occurrenceTime || '') || Infinity;
         return at - bt;
       });
       for (const p of orderedPredictions) {
@@ -878,7 +865,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       // Final interrogation is a separate post-qualification challenge. The
       // scanner's existing gates above remain untouched. Every qualified choice
       // is interrogated and written to Records/Prediction History before ranking.
-      const uniqueQualifiedCandidates = [...new Map(selectionList.map((candidate) => [candidate.ticker + '|' + candidate.side, candidate])).values()];
+      const uniqueQualifiedCandidates = [...selectionList];
       if (uniqueQualifiedCandidates.length) {
         setBatchStatus({ phase: 'interrogation', message: 'Qualifying matches found. Final interrogation is checking matchup quality, injuries, game status, and risk.', batch: 0, total: uniqueQualifiedCandidates.length, ladders: uniqueQualifiedCandidates.length, lines: scannedLines });
         setProgress('Final interrogation · verifying ' + uniqueQualifiedCandidates.length + ' qualified candidate(s)…');
