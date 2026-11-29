@@ -1844,3 +1844,74 @@ tr.row-mid td {
 .dashboard-upcoming-card b{color:#eef3fa;font-size:13px;line-height:1.4}
 .dashboard-upcoming-card span{color:#aeb9c8;font-size:10px}
 .dashboard-upcoming-card time{margin-top:auto;color:#e4c77f;font-size:10px}
+
+
+/* Dashboard workspace hierarchy: Play Box, Records, Money-Line, then their buckets. */
+.play-box-panel,
+.dashboard-records-heading,
+.money-line-records-section {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+}
+.play-box-panel {
+  border: 1px solid rgba(198,157,78,.58);
+  background: linear-gradient(145deg, rgba(39,31,20,.34), rgba(15,20,29,.96) 42%);
+  box-shadow: inset 0 1px 0 rgba(240,209,139,.08), 0 8px 24px rgba(0,0,0,.14);
+}
+.play-box-panel > .panel-heading {
+  padding: 15px 16px;
+  border-bottom: 1px solid rgba(198,157,78,.28);
+  background: linear-gradient(90deg, rgba(198,157,78,.15), rgba(198,157,78,.035));
+}
+.play-box-panel > .panel-heading h2 {
+  color: #f1d18c;
+  letter-spacing: .035em;
+}
+.dashboard-records-heading {
+  padding: 13px 15px;
+  border: 1px solid rgba(105,151,190,.45);
+  border-left: 4px solid #6e9fc4;
+  background: linear-gradient(100deg, rgba(38,73,101,.34), rgba(17,23,33,.96) 70%);
+  box-shadow: inset 0 1px 0 rgba(180,216,244,.06);
+}
+.records-section-heading h2 { color: #c5e4ff; letter-spacing: .035em; }
+.money-line-records-section {
+  margin-top: 18px;
+  padding: 14px;
+  border: 1px solid rgba(174,139,207,.5);
+  border-top: 3px solid #a98acb;
+  background: linear-gradient(145deg, rgba(48,34,65,.25), rgba(14,19,29,.96) 38%);
+  box-shadow: inset 0 1px 0 rgba(219,195,242,.07), 0 8px 24px rgba(0,0,0,.14);
+}
+.money-line-section-heading {
+  border-color: rgba(174,139,207,.48);
+  border-left-color: #a98acb;
+  background: linear-gradient(100deg, rgba(87,61,111,.38), rgba(17,23,33,.96) 70%);
+}
+.money-line-section-heading h3 { color: #e2cef5; letter-spacing: .035em; }
+.resolution-bucket-heading {
+  margin: 2px 0 0;
+  border: 1px solid rgba(117,151,179,.5);
+  border-left: 4px solid #709fc2;
+  border-radius: 9px;
+  background: linear-gradient(100deg, rgba(38,73,101,.28), rgba(19,26,37,.98) 75%);
+}
+.resolution-bucket-heading .panel-heading {
+  padding: 11px 13px;
+}
+.resolution-bucket-heading h3 {
+  color: #c5e4ff;
+  font-size: 12px;
+  letter-spacing: .025em;
+}
+.resolution-bucket-heading p {
+  color: #9eb4c8;
+}
+.money-line-resolution-bucket {
+  border-color: rgba(174,139,207,.48);
+  border-left-color: #a98acb;
+  background: linear-gradient(100deg, rgba(87,61,111,.28), rgba(22,25,37,.98) 75%);
+}
+.money-line-resolution-bucket h3 { color: #e2cef5; }
+.money-line-resolution-bucket p { color: #c0accf; }
