@@ -10,9 +10,7 @@ export async function finalInterrogateCandidate({ candidate, market, teamStats, 
   // The event occurrence timestamp is kickoff/tipoff/first pitch. Never
   // substitute Kalshi closeTime or expectedExpiration for the event start.
   const eventStart = market.occurrenceTime || market.gameTime;
-  const eventStartMs = eventStart ? Date.parse(eventStart) : NaN;
-  if (!Number.isFinite(eventStartMs)) throw new Error('Pregame check failed: official event start time is missing.');
-  if (eventStartMs <= Date.now() && !allowLiveMonitor) throw new Error('Pregame check failed: contest has already started.');
+  // PRE and LIVE events can both be analyzed. Final/closed contracts are handled by authoritative market status and scoreboard checks.
   const marketCloseMs = market.closeTime ? Date.parse(market.closeTime) : NaN;
   if (Number.isFinite(marketCloseMs) && marketCloseMs <= Date.now()) {
     throw new Error('Market is already closed; no new position can be evaluated.');
