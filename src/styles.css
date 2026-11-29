@@ -1793,3 +1793,13 @@ tr.row-mid td {
 .buyout-flag{display:block;font-size:11px;margin-top:5px;line-height:1.35;color:#e4b45e}
 .buyout-flag.alert{color:#ff7770}
 .buyout-flag.warning{color:#e4b45e}
+
+.live-allocation-coverage{margin:14px 0}
+.live-allocation-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.live-allocation-grid>div{display:grid;gap:5px;padding:12px;border:1px solid #353b46;border-radius:8px;background:#1b2028}
+.live-allocation-grid small{font-size:10px;color:#aab3c0}
+.live-allocation-grid b{font-size:17px;color:#e8edf4;font-variant-numeric:tabular-nums}
+.live-allocation-grid b.positive{color:#83c79a}
+.live-allocation-grid b.negative{color:#e5a06f}
+.status-pill.warning{color:#e6ad62;border-color:rgba(230,173,98,.45)}
+@media(max-width:720px){.live-allocation-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
