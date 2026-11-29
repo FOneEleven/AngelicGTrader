@@ -536,6 +536,7 @@ async function finalInterrogate(body) {
     contract: {
       ticker: market.ticker || candidate.ticker || '',
       title: market.title || '',
+      marketType: market.marketType || (/^KX(NFL|NBA|MLB)GAME-/.test(String(market.ticker || candidate.ticker || '')) ? 'moneyline' : 'team-total'),
       line: market.line ?? candidate.line ?? null,
       selectedSide: candidate.side || '',
       selectedAsk: Number.isFinite(currentAsk) ? currentAsk : null,
@@ -577,6 +578,13 @@ MARKET LIQUIDATION:
 - A high payout multiple can occur because the underlying bet is already losing or decided and holders are selling to salvage residual value.
 - That is liquidation pressure, not evidence of safety, value, or probability.
 - Never boost probability because of ask, payout multiple, market price, or a sudden payout increase.
+
+CONTRACT-TYPE INTERROGATION:
+- Read input.contract.marketType before evaluating the proposition.
+- For marketType="moneyline", evaluate whether the named team wins the game. YES means that team wins; NO means it does not win. Do not interpret the contract as a team scoring total, do not apply a points/runs threshold, and do not use a missing line as a defect.
+- For moneylines, challenge the team-win probability using the selected team's and opponent's overall strength, recent performance, matchup, availability, venue/home-away context when verified, and scoreboard evidence. Explicitly address overtime and the sport's tie/settlement rules where applicable.
+- Keep probabilityYes as the probability the named team wins, independent of Kalshi ask or payout. The caller converts this to the selected YES/NO side probability.
+- For marketType="team-total", preserve the existing exact team-total interpretation and its line-specific reasoning.
 
 MOTIVATION ADJUSTMENTS — PRESERVE THESE EXISTING RULES:
 - Start with candidateBaseline.probabilityYes as the base probability and independently challenge it.
