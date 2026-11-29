@@ -427,6 +427,7 @@ export async function appendQualifiedCandidate(root, candidate) {
       league: candidate.league || null, team: candidate.team || null, opponent: candidate.opponent || null,
       gameTime: candidate.gameTime || null, occurrenceTime: candidate.occurrenceTime || candidate.gameTime || null,
       expectedExpiration: candidate.expectedExpiration || null, event: candidate.event || null,
+      ladderLines: Array.isArray(candidate.ladderLines) ? candidate.ladderLines : null,
       line: candidate.line ?? null, marketProbability: candidate.marketProbability ?? null,
       modelProbability: candidate.probability ?? null, edge: candidate.edge ?? null,
       finalSideProbability: candidate.finalSideProbability ?? null, finalEdge: candidate.finalEdge ?? null,
