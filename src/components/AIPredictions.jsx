@@ -35,8 +35,6 @@ function marketTeamName(m) {
     .replace(/\s+(?:wins?|to win)(?:\s+on\s+.*)?[?.!]*$/i, '')
     .trim();
 }
-function eventIdentity(m) { return String(m?.eventTicker || m?.ticker || '').split('-').slice(1, 2)[0] || ''; }
-function normalizedTeam(value) { return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
 function leagueFor(p) {
   const match = String(p.league || '').match(/^(NFL|NBA|MLB)$/i);
   return match ? match[1].toUpperCase() : null;
@@ -733,7 +731,6 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       let scannedLines = 0;
       let evaluatedSides = 0;
       const selectionList = [];
-      const moneylineRecordCandidates = [];
       const analysisByTicker = new Map();
       const scannedTickers = new Set();
       const qualifies = (p, line, analysis, side, stats) => {
@@ -855,7 +852,6 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             if (candidate || moneylineRecordCandidate) {
               const selectedCandidate = candidate || moneylineRecordCandidate;
               selectionList.push(selectedCandidate);
-              if (moneylineRecordCandidate) moneylineRecordCandidates.push(moneylineRecordCandidate);
               updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: (moneylineRecordCandidate ? 'MONEY-LINE RECORD CANDIDATE' : 'QUALIFIED') + ' · ' + p.team + ' · ' + pass.side + ' ' + line.line + ' · probability=' + Math.round(selectedCandidate.probability * 100) + '% · ask=' + Math.round(selectedCandidate.ask * 100) + '¢ · payout=' + selectedCandidate.payoutMultiple.toFixed(2) + 'x · final historical-score interrogation pending.' }]);
             }
           }
