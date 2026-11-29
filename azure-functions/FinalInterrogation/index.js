@@ -423,11 +423,12 @@ function eligibilityResult(verdict, reason, market, scoreboard) {
   };
 }
 
-function marketIsClosed(market) {
+function marketIsClosed(market, allowLiveMonitor = false) {
   if (market.isClosed === true) return true;
+  const status = String(market.marketStatus || market.status || '').toLowerCase();
+  if (allowLiveMonitor && ['open', 'active'].includes(status)) return false;
   const closeTime = market.closeTime ? Date.parse(market.closeTime) : NaN;
   if (Number.isFinite(closeTime) && closeTime <= Date.now()) return true;
-  const status = String(market.marketStatus || market.status || '').toLowerCase();
   // Unknown/missing status is not proof of closure. Only explicit terminal states reject.
   return ['closed', 'settled', 'final', 'inactive', 'suspended', 'cancelled', 'canceled'].includes(status);
 }
@@ -483,7 +484,7 @@ async function finalInterrogate(body) {
     );
   }
 
-  if (marketIsClosed(market)) {
+  if (marketIsClosed(market, pacingMonitor)) {
     return eligibilityResult('REJECT', 'The exact event was verified as PRE, but the Kalshi contract is explicitly closed or no longer tradable.', market, scoreboard);
   }
 
