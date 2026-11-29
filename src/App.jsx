@@ -268,7 +268,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     const selectedAskRaw = selectedRung
       ? (String(r.side || 'YES').toUpperCase() === 'NO' ? selectedRung.noAsk : selectedRung.yesAsk)
       : null;
-    const selectedAsk = Number.isFinite(Number(selectedAskRaw)) ? Number(selectedAskRaw) : null;
+    const selectedAsk = selectedAskRaw != null && Number.isFinite(Number(selectedAskRaw)) ? Number(selectedAskRaw) : null;
     const rungProbability = selectedRung?.sideProbability != null
       ? Number(selectedRung.sideProbability)
       : selectedRung?.modelProbabilityYes != null
@@ -279,7 +279,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       : null;
     const modelProbabilityValue = savedFinalProbability != null
       ? savedFinalProbability
-      : rungProbability != null ? rungProbability
+      : selectedRung ? rungProbability
       : r.modelProbability != null ? Number(r.modelProbability)
       : Number(r.probability) / 100;
     const displayRecord = {
