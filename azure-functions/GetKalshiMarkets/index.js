@@ -6,9 +6,6 @@ const { app } = require('@azure/functions');
 const KALSHI_BASE = 'https://api.elections.kalshi.com/trade-api/v2';
 
 const PRIORITY_SERIES = [
-  'KXNFLGAME',
-  'KXNBAGAME',
-  'KXMLBGAME',
   'KXNFLTEAMTOTAL',
   'KXMLBTEAMTOTAL',
   'KXNBATEAMTOTAL',
@@ -32,10 +29,8 @@ async function fetchSeries(seriesTicker) {
 }
 
 function leagueOf(ticker = '') {
-  const total = ticker.match(/^KX([A-Z0-9]+?)TEAMTOTAL-/);
-  if (total) return total[1];
-  const game = ticker.match(/^KX(NFL|NBA|MLB)GAME-/);
-  return game ? game[1] : 'OTHER';
+  const m = ticker.match(/^KX([A-Z0-9]+?)TEAMTOTAL-/);
+  return m ? m[1] : 'OTHER';
 }
 
 function normalizeMarket(m) {
@@ -46,9 +41,8 @@ function normalizeMarket(m) {
   };
 
   const title = m.title || m.yes_sub_title || m.ticker;
-  const isMoneyline = /^KX(NFL|NBA|MLB)GAME-/.test(String(m.ticker || ''));
-  const subtitleCandidate = isMoneyline ? (m.yes_sub_title || m.subtitle || '') : (m.subtitle || m.no_sub_title || '');
-  const subtitle = isMoneyline ? (subtitleCandidate || title) : /.+\s+over\s+[\d.]+/i.test(subtitleCandidate) ? subtitleCandidate : title;
+  const subtitleCandidate = m.subtitle || m.no_sub_title || '';
+  const subtitle = /.+\s+over\s+[\d.]+/i.test(subtitleCandidate) ? subtitleCandidate : title;
 
   return {
     ticker: m.ticker,
