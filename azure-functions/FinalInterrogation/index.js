@@ -21,6 +21,7 @@ const schema = {
     baseProbabilityYes: { type: 'number' },
     motivationAdjustmentPoints: { type: 'number' },
     motivationAssessment: { type: 'string' },
+    slowPaceExplanation: { type: 'string' },
     teamPercentile: { type: ['number', 'null'] },
     teamPercentileRationale: { type: 'string' },
     opponentPercentile: { type: ['number', 'null'] },
@@ -43,7 +44,7 @@ const schema = {
   },
   required: [
     'verdict', 'probabilityYes', 'baseProbabilityYes',
-    'motivationAdjustmentPoints', 'motivationAssessment',
+    'motivationAdjustmentPoints', 'motivationAssessment', 'slowPaceExplanation',
     'teamPercentile', 'teamPercentileRationale',
     'opponentPercentile', 'opponentPercentileRationale',
     'startingQbAvailable', 'startingQbRationale',
@@ -611,6 +612,8 @@ OPPONENT QUALITY AND MOTIVATION:
 
 MATCHUP AND VERDICT:
 - Assess normal rotation, competitive intensity, pace, scoring environment, usage/volume, recent form, and fantasy upside from supplied evidence.
+- If pieceInstruction contains "BUYOUT ALERT PACE CHECK", explicitly decide whether the current game is unlikely to meet the selected expectation because of slow pacing. Return slowPaceExplanation as a concise explanation of no more than five words. If slow pacing is not a material concern, return "No slow-pace concern". Do not invent live clock, score, possession, or pace data; if live pacing evidence is unavailable, return "Live pace data unavailable".
+- For all other requests, set slowPaceExplanation to "Not assessed".
 - Do not invent player projections, injuries, standings, or rotation news.
 - Evaluate startingQbAvailable from the ESPN summary AND league-wide injury report. Return false if the team's established starting QB is listed Out, Injured Reserve, or inactive; true if confirmed available; null if the starting QB cannot be identified or his status is unverified. Explicitly cite the player's name, position, status, and injury from the structured report in startingQbRationale. If an injured starter is replaced by a backup, evaluate scoring expectations using the backup's actual role and experience.
 - MATCHUP NOTES MUST SUPPORT BOTH SIDES because one matchup review is shared across every YES/NO contract in the ladder cache. Populate BOTH perspectives in every response: defensiveAssessment and defensiveInjuries for the opposing defense, plus offensiveAvailability for the selected team's offense; AND opposingOffenseAssessment, opposingOffenseInjuries, and opposingOffenseAvailability for the opponent's offense. Prediction History will display the relevant perspective for the contract side: YES shows the defensive review; NO shows the opposing-offense review. Never substitute a defense review for the NO-side opposing-offense review. Use only supplied team/opponent statistics, ESPN game-summary evidence, and the structured league-wide ESPN injury report; if a fact is not verified by those sources, say so and leave injury arrays empty. Never infer an injury or availability status.
