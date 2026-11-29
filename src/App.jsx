@@ -397,7 +397,7 @@ export default function App() {
         const balance = Math.max(0, Number(kalshiAccount.balanceDollars) || 0);
         const profiles = await listSeasonProfiles(root);
         const activeLive = profiles.filter((profile) =>
-          profile.paperMode !== true && profile.status !== 'reserve' &&
+          profile.paperMode === false && profile.status !== 'reserve' &&
           String(profile.status || 'active') === 'active'
         );
         let committed = activeLive.reduce((sum, profile) =>
