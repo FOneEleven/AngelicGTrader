@@ -18,7 +18,7 @@ function makeToken() {
 }
 function money(value) { return '$' + (Number(value) || 0).toFixed(2); }
 
-export default function Recommendations({ dataFolder, paperMode: currentPaperMode = true, kalshiAccount, onModeChange, onActivity, onStartWeek, onNavigate }) {
+export default function Recommendations({ dataFolder, paperMode: currentPaperMode = true, kalshiAccount, onModeChange, onActivity, onStartWeek, onNavigate, refreshKey }) {
   const root = dataFolder?.handle;
   const [balance, setBalance] = useState('0');
   const walletConnected = Boolean(kalshiAccount?.connected);
@@ -44,7 +44,7 @@ export default function Recommendations({ dataFolder, paperMode: currentPaperMod
     }));
     setPieceProfit(profits);
   }
-  useEffect(() => { loadPieces().catch((e) => setError(e.message || 'Could not load seasons')); }, [root]);
+  useEffect(() => { loadPieces().catch((e) => setError(e.message || 'Could not load seasons')); }, [root, refreshKey]);
 
   function cyclePiece() { setToken(makeToken()); setCreated(null); }
 
