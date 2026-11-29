@@ -1823,3 +1823,12 @@ tr.row-mid td {
 @media(max-width:720px){
   .season-manager-list.game-day-piece-carousel>.season-manager-row{flex-basis:min(390px,88vw)}
 }
+
+
+/* Lower season-piece artwork and removal control beneath status banners. */
+.season-piece-art{margin-top:28px;align-self:flex-start;filter:drop-shadow(0 5px 9px rgba(69,160,207,.18))}
+.season-token-art{filter:drop-shadow(0 0 5px rgba(133,204,238,.22))}
+.season-token-art svg{overflow:visible}
+.remove-piece-btn{top:31px;right:9px;z-index:5;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.season-piece-card .remove-piece-btn{top:31px}
+@media(max-width:700px){.season-piece-art{margin-top:30px;align-self:center}.season-piece-card .remove-piece-btn{top:31px;right:10px}}
