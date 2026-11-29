@@ -653,7 +653,7 @@ MATCHUP AND VERDICT:
   }
 
   result.baseProbabilityYes = baseProbabilityYes;
-  result.slowPaceExplanation = String(result.slowPaceExplanation || 'Live pace data unavailable').trim().split(/\\s+/).slice(0, 5).join(' ');
+  result.slowPaceExplanation = String(result.slowPaceExplanation || 'Live pace data unavailable').trim().split(/\s+/).slice(0, 5).join(' ');
   result.teamPercentile = result.teamPercentile != null && Number.isFinite(Number(result.teamPercentile)) && Number(result.teamPercentile) >= 0 && Number(result.teamPercentile) <= 100
     ? Number(result.teamPercentile) : null;
   result.opponentPercentile = result.opponentPercentile != null && Number.isFinite(Number(result.opponentPercentile)) && Number(result.opponentPercentile) >= 0 && Number(result.opponentPercentile) <= 100
