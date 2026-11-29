@@ -213,7 +213,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
     updateDebugEntries((old) => old[old.length - 1]?.message === detail
       ? old
       : [...old, { time: new Date().toLocaleTimeString(), message: detail }]);
-  }, [root, seasonProfile?.id, seasonProfile?.name, seasonProfile?.activePlayer, seasonProfile?.selectionResolution?.status, seasonProfile?.selectedLines?.length, week, batchStatus.phase, batchStatus.message, batchStatus.batch, batchStatus.total, batchStatus.ladders, batchStatus.lines, progress, pieceQuotaFilled, autoRetryAt]);
+  }, [root, seasonProfile?.id, seasonProfile?.name, seasonProfile?.activePlayer, seasonProfile?.selectionResolution, seasonProfile?.selectedLines, seasonProfile?.activity, seasonProfile?.activityLog, seasonProfile?.pieceActivity, week, batchStatus.phase, batchStatus.message, batchStatus.batch, batchStatus.total, batchStatus.ladders, batchStatus.lines, progress, pieceQuotaFilled, autoRetryAt]);
 
   useEffect(() => {
     if (!/\{\d+\}$/.test(progress)) return undefined;
@@ -1065,6 +1065,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
               finalSideProbability, finalEdge: finalSideProbability-item.ask,
               finalInterrogation: review, finalInterrogatedAt: new Date().toISOString(),
             };
+            interrogatedCandidates.push(reviewed);
             await appendQualifiedCandidate(root, {
               id: 'qualified-' + seasonProfile.id + '-' + item.market.ticker + '-YES-' + Date.now(),
               timestamp: new Date().toISOString(), seasonPieceId: seasonProfile.id,
@@ -1094,7 +1095,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       }
       const selectedLines = orderedSelections.map(({ predictionKey, ticker, event, team, league, line, side }) => ({ predictionKey, ticker, event, team, league, line, side }));
       const resolvedAt = new Date().toISOString();
-      const selectionResolution = { status: orderedSelections.length ? 'selected' : 'none', phase: 'final-interrogation-complete', resolvedAt, checkedGames: orderedPredictions.length, scannedLines, evaluatedSides, qualifiedGames: [...new Set(selectionList.map((item) => item.predictionKey))].length, qualifiedCandidates: uniqueQualifiedCandidates.length, selectionList: finalSelectionList, selectedGames: orderedSelections.length, selectedByRisk: risk, finalInterrogation: true, keptCandidates: rankedCandidates.length, rejectedCandidates: interrogatedCandidates.filter((item) => item.finalVerdict === 'REJECT').length, reviewCandidates: interrogatedCandidates.filter((item) => item.finalVerdict === 'REVIEW').length, message: orderedSelections.length ? 'Selected 1 matchup-vetted game from ' + selectionList.length + ' strategy-qualified candidate(s).' : 'No candidate passed final matchup interrogation.' };
+      const selectionResolution = { status: orderedSelections.length ? 'selected' : 'none', phase: 'final-interrogation-complete', resolvedAt, checkedGames: orderedPredictions.length, scannedLines, evaluatedSides, qualifiedGames: [...new Set(selectionList.map((item) => item.predictionKey))].length, qualifiedCandidates: uniqueQualifiedCandidates.length, selectionList: finalSelectionList, selectedGames: orderedSelections.length, selectedByRisk: risk, finalInterrogation: true, keptCandidates: rankedCandidates.length + (finalSelection?.marketType === 'moneyline' ? 1 : 0), rejectedCandidates: interrogatedCandidates.filter((item) => item.finalVerdict === 'REJECT').length, reviewCandidates: interrogatedCandidates.filter((item) => item.finalVerdict === 'REVIEW').length, message: orderedSelections.length ? 'Selected 1 matchup-vetted game from ' + selectionList.length + ' strategy-qualified candidate(s).' : 'No candidate passed final matchup interrogation.' };
       try {
         const updatedProfile = await updateSeasonProfile(root, seasonProfile.id, { selectionList: finalSelectionList, selectionResolution });
         setSeasonProfile(updatedProfile);
