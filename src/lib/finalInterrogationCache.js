@@ -1,4 +1,4 @@
-// Persistent seven-minute cache for eligible Final Interrogation matchup reviews.
+// Persistent two-hour cache for completed Final Interrogation matchup reviews.
 import { META } from './dataFolder';
 
 const FILE = 'final-interrogation-cache.txt';
