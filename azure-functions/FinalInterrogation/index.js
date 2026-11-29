@@ -426,7 +426,7 @@ function eligibilityResult(verdict, reason, market, scoreboard) {
 function marketIsClosed(market, allowLiveMonitor = false) {
   if (market.isClosed === true) return true;
   const status = String(market.marketStatus || market.status || '').toLowerCase();
-  if (allowLiveMonitor && ['open', 'active'].includes(status)) return false;
+  if (['open', 'active'].includes(status)) return false;
   const closeTime = market.closeTime ? Date.parse(market.closeTime) : NaN;
   if (Number.isFinite(closeTime) && closeTime <= Date.now()) return true;
   // Unknown/missing status is not proof of closure. Only explicit terminal states reject.
@@ -493,39 +493,23 @@ function finalInterrogate(body) {
       scoreboard,
     );
   }
-  if (scoreboard.status === 'LIVE' && !pacingMonitor) {
-    return eligibilityResult(
-      'REJECT',
-      'Live scoreboard confirms this exact game is already in progress. No pregame position is eligible.',
-      market,
-      scoreboard,
-    );
-  }
-  if (scoreboard.status !== 'PRE' && !(pacingMonitor && scoreboard.status === 'LIVE')) {
+  if (scoreboard.status !== 'PRE' && scoreboard.status !== 'LIVE') {
     return eligibilityResult(
       'REVIEW',
-      'The exact event was found, but the scoreboard did not provide a definitive PRE status. Status: ' + scoreboard.status,
+      'The exact event was found, but the scoreboard status is not a verifiable PRE or LIVE state. Status: ' + scoreboard.status,
       market,
       scoreboard,
     );
   }
 
   if (marketIsClosed(market, pacingMonitor)) {
-    return eligibilityResult('REJECT', 'The exact event was verified as PRE, but the Kalshi contract is explicitly closed or no longer tradable.', market, scoreboard);
+    return eligibilityResult('REJECT', 'The exact event is verified, but the Kalshi contract is explicitly closed or no longer tradable.', market, scoreboard);
   }
 
   const scoreboardStartMs = liveEvent.eventStartTime ? Date.parse(liveEvent.eventStartTime) : NaN;
-  if (!Number.isFinite(scoreboardStartMs)) {
-    return eligibilityResult(
-      'REVIEW',
-      'The scoreboard identifies the exact event as PRE but has no valid scheduled start time.',
-      market,
-      scoreboard,
-    );
-  }
-  const delayed = scoreboardStartMs <= Date.now();
-  const weather = pacingMonitor
-    ? { available: false, reason: 'Live buyout pacing review; pregame weather adjustment not applied.', penaltyPoints: 0 }
+  const delayed = liveEvent.status === 'PRE' && Number.isFinite(scoreboardStartMs) && scoreboardStartMs <= Date.now();
+  const weather = liveEvent.status === 'LIVE' || pacingMonitor
+    ? { available: false, reason: 'Event is live or this is a payout-triggered monitor review; pregame weather adjustment not applied.', penaltyPoints: 0 }
     : await fetchGameWeather(league, liveEvent).catch(e => ({available:false,reason:e.message||String(e),penaltyPoints:0}));
   const startingQbContext = league === 'NFL' ? await fetchStartingQbContext(liveEvent, team, opponent) : null;
 
@@ -546,7 +530,7 @@ function finalInterrogate(body) {
       scoreboardEventId: liveEvent.eventId,
       scoreboardEventName: liveEvent.eventName,
       authoritativeEventStartTime: liveEvent.eventStartTime,
-      hoursUntilScheduledStart: (scoreboardStartMs - Date.now()) / 3600000,
+      hoursUntilScheduledStart: Number.isFinite(scoreboardStartMs) ? (scoreboardStartMs - Date.now()) / 3600000 : null,
       delayedPregame: delayed,
       period: liveEvent.period,
       clock: liveEvent.clock,
@@ -603,8 +587,8 @@ SCOREBOARD VERIFICATION IS MANDATORY:
 - The exact event was matched using both teams and the opponent on the live league scoreboard.
 - The scoreboard's event ID, scheduled start, and status are authoritative.
 - Kalshi occurrenceTime is only a search hint. Never use it to override the scoreboard.
-- FINAL and LIVE events are rejected before this model is called.
-- If the scoreboard says PRE but its scheduled start is in the past, treat it as delayed pregame and explicitly say so.
+- FINAL events are rejected before this model is called. PRE and LIVE events may be evaluated; include current scores, period, and clock for LIVE events.
+- If the scoreboard says PRE but its scheduled start is in the past, treat it as delayed pregame and explicitly say so. If status is LIVE, evaluate the current in-progress state rather than rejecting solely because play has started.
 - Never assume a game is pregame because a Kalshi market is active.
 
 MARKET LIQUIDATION:
