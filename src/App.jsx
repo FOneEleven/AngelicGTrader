@@ -64,6 +64,40 @@ function hasCommittedSeasonPiece(profile, trades = []) {
   );
 }
 
+function expectedResolutionBucket(record = {}) {
+  const value = record.expectedExpiration || record.latestExpiration || record.closeTime || '';
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) return { key: 'unknown', label: 'Expected resolution unavailable', sort: Infinity };
+  const start = new Date(ms);
+  start.setMinutes(0, 0, 0);
+  start.setHours(Math.floor(start.getHours() / 4) * 4);
+  const end = new Date(start.getTime() + 4 * 60 * 60 * 1000);
+  const time = (date) => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return {
+    key: start.toISOString(),
+    label: start.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + time(start) + '–' + time(end),
+    sort: start.getTime(),
+  };
+}
+
+function bucketByExpectedResolution(items, getRecord = (item) => item) {
+  const groups = new Map();
+  for (const item of items) {
+    const bucket = expectedResolutionBucket(getRecord(item));
+    if (!groups.has(bucket.key)) groups.set(bucket.key, { ...bucket, items: [] });
+    groups.get(bucket.key).items.push(item);
+  }
+  return [...groups.values()].map((bucket) => ({
+    ...bucket,
+    items: bucket.items.sort((a, b) => {
+      const left = getRecord(a), right = getRecord(b);
+      const at = Date.parse(left.gameTime || left.occurrenceTime || '') || Infinity;
+      const bt = Date.parse(right.gameTime || right.occurrenceTime || '') || Infinity;
+      return at - bt || Date.parse(left.timestamp || '') - Date.parse(right.timestamp || '');
+    }),
+  })).sort((a, b) => a.sort - b.sort);
+}
+
 function groupQualifiedReviewLadders(records) {
   const groups = new Map();
   for (const record of records) {
@@ -229,6 +263,10 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
   const ordinaryRecords = regularRecords.filter((record) => !record.isQualifiedCandidate);
   const moneyLineLadders = groupQualifiedReviewLadders(moneyLineRecords);
   const ordinaryMoneyLineRecords = moneyLineRecords.filter((record) => !record.isQualifiedCandidate);
+  const bucketedQualifiedLadders = bucketByExpectedResolution(qualifiedLadders, (ladder) => ladder.lines[0] || {});
+  const bucketedMoneyLineLadders = bucketByExpectedResolution(moneyLineLadders, (ladder) => ladder.lines[0] || {});
+  const bucketedOrdinaryRecords = bucketByExpectedResolution(ordinaryRecords);
+  const bucketedOrdinaryMoneyLineRecords = bucketByExpectedResolution(ordinaryMoneyLineRecords);
   const renderRecordRow = (r) => {
     const price = Number(r.price);
     const payout = price > 0 ? (100 / price).toFixed(2) + 'x' : '—';
@@ -323,30 +361,33 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
         {recordsExpanded && <>
         {records.length ? (
           <div className="records-ladder-list" style={{display:'grid',gap:14}}>
-            {qualifiedLadders.map((ladder) => {
-              const first = ladder.lines[0];
-              const sourcePiece = seasonProfiles.find((piece) => piece.id === first.seasonPieceId);
-              return <section className="panel qualified-record-ladder" key={ladder.key} style={{padding:14}}>
-                <div className="panel-heading" style={{marginBottom:10}}>
-                  <div>
-                    <h3 style={{margin:0}}>{first.matchup || first.event || first.market || 'Qualified matchup'}</h3>
-                    <p style={{marginTop:4}}>{first.league || String(first.ticker || '').match(/^KX([A-Z]+)TEAMTOTAL-/i)?.[1] || 'Team total'} · {first.season ? 'Season ' + first.season : ''}{first.week ? ' · ' + first.week : ''}{sourcePiece ? ' · ' + sourcePiece.name : ''} · {ladder.lines.length} qualified rungs</p>
+            {bucketedQualifiedLadders.map((bucket) => <React.Fragment key={bucket.key}>
+              <section className="panel resolution-bucket-heading"><div className="panel-heading"><div><h3>{bucket.label}</h3><p>{bucket.items.length} matchup ladder{bucket.items.length === 1 ? '' : 's'} · expected-resolution window</p></div></div></section>
+              {bucket.items.map((ladder) => {
+                const first = ladder.lines[0];
+                const sourcePiece = seasonProfiles.find((piece) => piece.id === first.seasonPieceId);
+                return <section className="panel qualified-record-ladder" key={ladder.key} style={{padding:14}}>
+                  <div className="panel-heading" style={{marginBottom:10}}>
+                    <div>
+                      <h3 style={{margin:0}}>{first.matchup || first.event || first.market || 'Qualified matchup'}</h3>
+                      <p style={{marginTop:4}}>{first.league || String(first.ticker || '').match(/^KX([A-Z]+)TEAMTOTAL-/i)?.[1] || 'Team total'} · {first.season ? 'Season ' + first.season : ''}{first.week ? ' · ' + first.week : ''}{sourcePiece ? ' · ' + sourcePiece.name : ''} · {ladder.lines.length} qualified rungs</p>
+                    </div>
+                    <span className="status-pill">Qualified review ladder</span>
                   </div>
-                  <span className="status-pill">Qualified review ladder</span>
-                </div>
-                <div className="table-wrap"><table>
-                  <thead><tr><th>LINE</th><th>SIDE</th><th>MODEL / FINAL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>VERDICT</th><th>PLACE BET</th><th>ACTION</th></tr></thead>
-                  <tbody>{ladder.lines.map(renderRecordRow)}</tbody>
-                </table></div>
-              </section>;
-            })}
-            {ordinaryRecords.length > 0 && <section className="panel" style={{padding:14}}>
-              <div className="panel-heading"><div><h3 style={{margin:0}}>Other records</h3><p>Non-qualified prediction records.</p></div></div>
+                  <div className="table-wrap"><table>
+                    <thead><tr><th>LINE</th><th>SIDE</th><th>MODEL / FINAL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>VERDICT</th><th>PLACE BET</th><th>ACTION</th></tr></thead>
+                    <tbody>{ladder.lines.map(renderRecordRow)}</tbody>
+                  </table></div>
+                </section>;
+              })}
+            </React.Fragment>)}
+            {bucketedOrdinaryRecords.map((bucket) => <section className="panel" key={'other-' + bucket.key} style={{padding:14}}>
+              <div className="panel-heading"><div><h3 style={{margin:0}}>Other records · {bucket.label}</h3><p>{bucket.items.length} non-qualified prediction records in this resolution window.</p></div></div>
               <div className="table-wrap"><table>
                 <thead><tr><th>RECORDED</th><th>MATCHUP</th><th>MARKET</th><th>SIDE</th><th>MODEL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>STATUS</th><th>PLACE BET</th><th>ACTION</th></tr></thead>
-                <tbody>{ordinaryRecords.map(renderRecordRow)}</tbody>
+                <tbody>{bucket.items.map(renderRecordRow)}</tbody>
               </table></div>
-            </section>}
+            </section>)}
           </div>
         ) : <div className="empty-state"><div className="empty-icon"><ClipboardList size={22}/></div><b>No records yet</b><span>Run an analysis to populate this Records box with qualified matchup ladders.</span><div style={{display:'flex',gap:10,justifyContent:'center',flexWrap:'wrap',marginTop:12}}><button className="primary-btn" onClick={() => onNavigate?.('AI Predictions')}><BrainCircuit size={15}/> Run Analysis</button>{seasonProfiles.length === 0 && <button className="secondary-btn" onClick={() => onNavigate?.('Season Manager')}><ClipboardList size={15}/> Season Manager</button>}</div></div>}
         <div className="table-foot"><span>Saved locally in your season/week records</span><span>{qualifiedLadders.length} ladders · {records.length} records</span></div>
@@ -355,9 +396,12 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
           <div className="panel-heading dashboard-records-heading"><div><h3>Money-Line-Records · {moneyLineRecords.length}</h3><p>Game-winner and money-line records, separate from the main matchup ladders.</p></div>
             <button className="secondary-btn" aria-expanded={moneyLineRecordsExpanded} onClick={() => setMoneyLineRecordsExpanded((value) => !value)}>{moneyLineRecordsExpanded ? 'Collapse Money-Line-Records' : 'Expand Money-Line-Records'}</button></div>
           {moneyLineRecordsExpanded && (moneyLineRecords.length ? <div className="records-ladder-list" style={{display:'grid',gap:14}}>
-            {moneyLineLadders.map((ladder) => <section className="panel qualified-record-ladder" key={ladder.key} style={{padding:14}}><div className="panel-heading"><div><h3 style={{margin:0}}>{ladder.lines[0].matchup || ladder.lines[0].event || ladder.lines[0].market || 'Money-line matchup'}</h3><p>{ladder.lines.length} qualified money-line records</p></div></div>
-              <div className="table-wrap"><table><thead><tr><th>LINE</th><th>SIDE</th><th>MODEL / FINAL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>VERDICT</th><th>PLACE BET</th><th>ACTION</th></tr></thead><tbody>{ladder.lines.map(renderRecordRow)}</tbody></table></div></section>)}
-            {ordinaryMoneyLineRecords.length > 0 && <section className="panel" style={{padding:14}}><div className="panel-heading"><h3>Other money-line records</h3></div><div className="table-wrap"><table><thead><tr><th>RECORDED</th><th>MATCHUP</th><th>MARKET</th><th>SIDE</th><th>MODEL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>STATUS</th><th>PLACE BET</th><th>ACTION</th></tr></thead><tbody>{ordinaryMoneyLineRecords.map(renderRecordRow)}</tbody></table></div></section>}
+            {bucketedMoneyLineLadders.map((bucket) => <React.Fragment key={'moneyline-' + bucket.key}>
+              <section className="panel resolution-bucket-heading"><div className="panel-heading"><div><h3>{bucket.label}</h3><p>{bucket.items.length} money-line matchup ladder{bucket.items.length === 1 ? '' : 's'} · expected-resolution window</p></div></div></section>
+              {bucket.items.map((ladder) => <section className="panel qualified-record-ladder" key={ladder.key} style={{padding:14}}><div className="panel-heading"><div><h3 style={{margin:0}}>{ladder.lines[0].matchup || ladder.lines[0].event || ladder.lines[0].market || 'Money-line matchup'}</h3><p>{ladder.lines.length} qualified money-line records</p></div></div>
+                <div className="table-wrap"><table><thead><tr><th>LINE</th><th>SIDE</th><th>MODEL / FINAL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>VERDICT</th><th>PLACE BET</th><th>ACTION</th></tr></thead><tbody>{ladder.lines.map(renderRecordRow)}</tbody></table></div></section>)}
+            </React.Fragment>)}
+            {bucketedOrdinaryMoneyLineRecords.map((bucket) => <section className="panel" key={'other-moneyline-' + bucket.key} style={{padding:14}}><div className="panel-heading"><h3>Other money-line records · {bucket.label}</h3></div><div className="table-wrap"><table><thead><tr><th>RECORDED</th><th>MATCHUP</th><th>MARKET</th><th>SIDE</th><th>MODEL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>STATUS</th><th>PLACE BET</th><th>ACTION</th></tr></thead><tbody>{bucket.items.map(renderRecordRow)}</tbody></table></div></section>)}
           </div> : <div className="empty-state"><b>No money-line records yet</b><span>Game-winner records will appear here.</span></div>)}
         </div>
       </section>
