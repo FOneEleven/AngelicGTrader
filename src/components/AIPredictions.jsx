@@ -205,7 +205,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       'pieceState=' + (seasonProfile.activePlayer === false ? 'inactive' : 'active'),
       'selection=' + (resolution.status || 'none'),
       'selectedLines=' + selected.map((line) => [line.side || 'YES', line.line ?? 'moneyline', line.ticker || 'no-ticker'].join(':')).join(', '),
-      'selectionResolution=' + JSON.stringify({ status: resolution.status || 'none', phase: resolution.phase || 'none', checkedGames: resolution.checkedGames || 0, scannedLines: resolution.scannedLines || 0, evaluatedSides: resolution.evaluatedSides || 0, qualifiedCandidates: resolution.qualifiedCandidates || 0, selectedGames: resolution.selectedGames || 0, keptCandidates: resolution.keptCandidates || 0, rejectedCandidates: resolution.rejectedCandidates || 0, reviewCandidates: resolution.reviewCandidates || 0, reason: resolution.reason || resolution.message || '' }),
+      'selectionResolution=' + JSON.stringify(resolution),
       'quotaFilled=' + (pieceQuotaFilled ? 'yes' : 'no'),
       'autoRetry=' + (autoRetryAt ? new Date(autoRetryAt).toISOString() : 'none'),
       'pieceActivity=' + JSON.stringify(seasonProfile.activity || seasonProfile.activityLog || seasonProfile.pieceActivity || [])
