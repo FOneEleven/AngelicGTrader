@@ -36,6 +36,7 @@ export async function finalInterrogateCandidate({ candidate, market, teamStats, 
     marketType: market.marketType || 'team-total',
     line: market.line ?? candidate.line ?? null,
     side: String(candidate.side || '').toUpperCase(),
+    baselineProbabilityYes: Number(baselinePrediction?.probabilityYes),
     allowLiveMonitor,
     teamStats, opponentStats, pieceInstruction, season,
   };
@@ -50,7 +51,10 @@ export async function finalInterrogateCandidate({ candidate, market, teamStats, 
     // The server's adjustment is expressed against YES probability. For NFL NO,
     // expose the exact inverse as a positive defensive-weather/motivation benefit;
     // the YES probability itself remains base YES plus the server adjustment.
-    const probabilityYes = Math.max(0, Math.min(1, baseProbabilityYes + yesAdjustment / 100));
+    const reviewedProbabilityYes = Number(review?.interrogation?.probabilityYes);
+    const probabilityYes = Number.isFinite(reviewedProbabilityYes) && reviewedProbabilityYes >= 0 && reviewedProbabilityYes <= 1
+      ? reviewedProbabilityYes
+      : Math.max(0, Math.min(1, baseProbabilityYes + yesAdjustment / 100));
     const assessment = String(review.interrogation.motivationAssessment || '');
     const nflWeatherBenefit = isNflNo ? Number(review.audit?.weatherPenaltyPoints ?? review.audit?.weather?.penaltyPoints) || 0 : 0;
     const sideAssessment = isNflNo
