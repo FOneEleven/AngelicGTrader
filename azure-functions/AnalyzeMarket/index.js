@@ -94,7 +94,15 @@ GENERAL RULES:
 10. Be careful about correlated bets and repeated exposure.
 11. Return the requested structured output only.
 
-${isMLB ? `
+${isMoneyline ? `
+GAME-WINNER MONEYLINE STRATEGY:
+- Estimate the probability that the named team wins this specific game.
+- Use the supplied team's scoring strength, opponent defensive strength, recent form, opponent statistics, and relevant matchup context.
+- Do not use Kalshi market prices as a probability input or anchor.
+- A YES contract means the named team wins; NO means the named team does not win.
+- Account for uncertainty, overtime, and sport-specific tie rules. Do not claim certainty.
+- Return an independent probabilityYes from 0 to 1 and explain evidence, risks, and missing data.
+` : ${isMLB ? `
 MLB STRATEGY — STRICT NO-ONLY TEAM RUN TOTALS:
 - This is not a moneyline or game-total analysis. Evaluate only the named team's runs against this exact team-run threshold.
 - AngelicGTrader takes NO only. Never recommend YES. If NO does not meet every requirement, return NO_BET.
