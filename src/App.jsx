@@ -826,8 +826,8 @@ export default function App() {
     }
     const liveQueuedAllocation = playBox.filter((item) => item.paper !== true).reduce((sum, item) => sum + Math.max(0, Number(item.allocation) || 0), 0);
     const liveWalletBalance = Math.max(0, Number(kalshiAccount?.balanceDollars) || 0);
-    if (liveQueuedAllocation > liveWalletBalance + 0.005) {
-      window.alert('The live Play Box allocation (' + liveQueuedAllocation.toFixed(2) + ') exceeds the available Kalshi balance (' + liveWalletBalance.toFixed(2) + '). Move pieces to Reserve or reduce the queued allocation before committing.');
+    if (liveQueuedAllocation > Math.max(0, liveWalletBalance - 0.01) + 0.005) {
+      window.alert('The live Play Box allocation (' + liveQueuedAllocation.toFixed(2) + ') would consume the available Kalshi balance (' + liveWalletBalance.toFixed(2) + '). Move pieces to Reserve or reduce the queued allocation so a positive balance remains.');
       return;
     }
     const ladderContracts = new Map();
