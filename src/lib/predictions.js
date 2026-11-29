@@ -51,7 +51,8 @@ export function computePredictions(markets, opts = {}) {
     if (!Number.isFinite(eventStartMs) || eventStartMs <= now) return false;
     const marketClose = m.closeTime ? Date.parse(m.closeTime) : NaN;
     if (Number.isFinite(marketClose) && marketClose <= now) return false;
-    return true;
+    const asks = [Number(m.yesAsk), Number(m.noAsk)];
+    return asks.some((ask) => Number.isFinite(ask) && ask > 0 && ask < 1 && (1 / ask) >= 1.03 && (1 / ask) <= 1.20);
   }).map((m) => ({ ...m, marketType: 'moneyline', league: String(m.ticker).match(/^KX(NFL|NBA|MLB)GAME-/)?.[1] || null }));
 
   const teamTotals = markets.filter((m) => {
