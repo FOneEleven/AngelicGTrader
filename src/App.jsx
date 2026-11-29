@@ -572,7 +572,7 @@ export default function App() {
                   season: stats.season || new Date().getFullYear(), root, allowLiveMonitor: true,
                 });
                 explanation = String(review?.interrogation?.slowPaceExplanation || '').trim() || 'No slow-pace concern';
-                explanation = explanation.split(/\\s+/).slice(0, 5).join(' ');
+                explanation = explanation.split(/\s+/).slice(0, 5).join(' ');
               }
             }
           } catch (error) { console.warn('Buyout alert pacing interrogation failed:', error); }
