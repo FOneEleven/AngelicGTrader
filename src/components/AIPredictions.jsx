@@ -312,7 +312,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
 
 
   useEffect(() => {
-    if (!root || !seasonProfile || !marketsLoaded || !scanRequest?.requestId || scanRequest.profileId !== seasonProfile.id) return;
+    if (!root || !seasonProfile || !marketsLoaded || !scanRequest?.requestId || scanRequest.profileId !== seasonProfile.id || scanRequest.mode === 'single-line') return;
     const datasetSignature = predictionDatasetSignature;
     const previousRefresh = lastStatsRefreshRef.current;
     if (previousRefresh && previousRefresh.root === root && previousRefresh.profileId === seasonProfile.id && previousRefresh.requestId === scanRequest.requestId && previousRefresh.signature === datasetSignature) return;
@@ -540,7 +540,7 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
     // Auto controls only the 60-second retry after a no-selection result.
     const attemptKey = scanRequest.requestId + ':' + autoRetryCount + ':' + predictionDatasetSignature;
     if (handledScanRef.current === attemptKey) return;
-    if (!statsResolved) return;
+    if (scanRequest.mode !== 'single-line' && !statsResolved) return;
     handledScanRef.current = attemptKey;
     if (autoRetryTimerRef.current) { window.clearTimeout(autoRetryTimerRef.current); autoRetryTimerRef.current = null; }
     setAutoRetryAt(null); setAutoRetrySeconds(0);
@@ -554,7 +554,20 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           const prediction = predictions.find((item) => item.lines?.some((line) => line.ticker === record.ticker));
           if (!prediction) throw new Error('The selected market is no longer in the active prediction dataset.');
           const line = prediction.lines.find((item) => item.ticker === record.ticker);
-          const stats = statsByKey[prediction.key];
+          const league = leagueFor(prediction);
+          const gameTime = prediction.occurrenceTime || prediction.gameTime;
+          const opponent = eventOpponent(markets, prediction.event, prediction.team);
+          if (!league || !opponent) throw new Error('Could not identify the selected matchup and opponent.');
+          const params = { league, team: prediction.team, opponent, season: new Date().getFullYear(), seasonType: '2' };
+          const statsKey = teamStatsCacheKey({ ...params, season: league === 'MLB' ? gameTime : params.season });
+          let statsEntry = await getCachedTeamStats(root, statsKey, league === 'MLB' ? 60 * 60 * 1000 : undefined);
+          if (!statsEntry) {
+            const rawStats = league === 'MLB'
+              ? await fetchMLBTeamStatistics({ team: prediction.team, opponent, gameTime })
+              : normalizeStats(await fetchTeamStatistics(params), prediction.team, opponent);
+            statsEntry = await setCachedTeamStats(root, statsKey, rawStats);
+          }
+          const stats = statsEntry?.data;
           if (!stats?.team || !stats?.opponent) throw new Error('Current team and opponent statistics are not available for this matchup.');
           const side = String(record.side || 'YES').toUpperCase();
           const storedProbability = Number(record.modelProbability ?? record.probability);
@@ -568,7 +581,6 @@ export default function AIPredictions({ dataFolder, onActivity, scanRequest, onQ
           if (probability == null || probability < 0 || probability > 1 || ask == null || ask <= 0 || ask >= 1) {
             throw new Error('The saved line probability or executable price is invalid. Run the normal ladder analysis first.');
           }
-          const league = leagueFor(prediction);
           const market = {
             ticker: line.ticker,
             title: prediction.team + ' over ' + line.line + (league === 'MLB' ? ' runs' : ' points'),
