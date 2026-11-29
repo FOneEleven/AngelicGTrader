@@ -151,7 +151,7 @@ export default function Recommendations({ dataFolder, paperMode: currentPaperMod
     </section>
     <section className="panel">
       <div className="panel-heading"><div><h2>Active pieces · {activeSeasons.length}</h2><p>Configure each piece's strategy and risk against confirmed returned funds.</p></div></div>
-      {activeSeasons.length ? <div className="season-manager-list">{activeSeasons.map((s) => {
+      {activeSeasons.length ? <div className="season-manager-list game-day-piece-carousel">{activeSeasons.map((s) => {
         const currentWorth = Math.max(0, Number(pieceProfit[s.id]) || 0);
         const quota = Number(s.quotaValue ?? s.balance) || 0;
         return <div className={`season-manager-row season-manager-piece-entry ${s.activePlayer === false ? 'season-inactive' : ''}`} key={s.id}>
