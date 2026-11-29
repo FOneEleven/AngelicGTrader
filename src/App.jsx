@@ -391,7 +391,18 @@ export default function App() {
       let changed = false;
       try {
         const profiles = await listSeasonProfiles(root);
-        const activeProfiles = profiles.filter((profile) =>
+        // Enforce selection exclusion across every stored piece, not only active ones.
+        const monitoredProfiles = [];
+        for (const profile of profiles) {
+          const hasSelectedGame = Array.isArray(profile.selectedLines) && profile.selectedLines.some((line) => line?.ticker);
+          if (hasSelectedGame && profile.activePlayer !== false) {
+            monitoredProfiles.push(await updateSeasonProfile(root, profile.id, { activePlayer: false }));
+            changed = true;
+          } else {
+            monitoredProfiles.push(profile);
+          }
+        }
+        const activeProfiles = monitoredProfiles.filter((profile) =>
           profile.activePlayer !== false && String(profile.status || 'active').toLowerCase() === 'active'
         );
         const tradesByProfile = await Promise.all(activeProfiles.map(async (profile) => [profile, await readSeasonTrades(root, profile)]));
@@ -583,6 +594,12 @@ export default function App() {
   const handleAddToPlayBox = useCallback(async (profile, selection) => {
     if (!dataFolder?.handle || !profile?.id) throw new Error('Connect a data folder and select a season piece first.');
     if (profile.paperMode !== true && !kalshiAccount?.connected) throw new Error('Connect your Kalshi account before queuing a live order.');
+    const latestProfiles = await listSeasonProfiles(dataFolder.handle);
+    const latestProfile = latestProfiles.find((item) => item.id === profile.id);
+    if (!latestProfile) throw new Error('Season piece no longer exists.');
+    if (latestProfile.activePlayer === false || latestProfile.selectedLines?.some((line) => line?.ticker)) {
+      throw new Error(profile.name + ' already has a selected game or is inactive. Remove its existing Play Box selection before placing another bet.');
+    }
     const current = await readPlayBox(dataFolder.handle);
     if (current.some((item) => item.profileId === profile.id)) throw new Error(profile.name + ' already has a selection in the Play Box.');
     const ladderKey = ladderKeyFor(selection);
@@ -604,7 +621,7 @@ export default function App() {
     const previousSelection = profile.selectedLines || [];
     const previousResolution = profile.selectionResolution || {};
     const selectedLine = { predictionKey: selection.predictionKey || null, ticker: selection.ticker, event: selection.event || selection.matchup || '', team: selection.team || '', opponent: selection.opponent || '', league: selection.league || '', line: selection.line ?? null, side: selection.side || '', gameTime: selection.gameTime || selection.occurrenceTime || null, occurrenceTime: selection.occurrenceTime || selection.gameTime || null, closeTime: selection.closeTime || selection.expectedExpiration || null, expectedExpiration: selection.expectedExpiration || null, eventTime: selection.eventTime || null, week, playBoxItemId: item.id, playBoxStatus: 'in-play-box', sourceRecordId: selection.sourceRecordId || null };
-    await updateSeasonProfile(dataFolder.handle, profile.id, { selectedLines: [selectedLine], selectionResolution: { ...previousResolution, status: 'in-play-box', phase: 'queued-for-batch-commit', resolvedAt: new Date().toISOString(), week, selectedGames: 1, message: 'Selection staged in Play Box; no bet has been committed.' } });
+    await updateSeasonProfile(dataFolder.handle, profile.id, { activePlayer: false, selectedLines: [selectedLine], selectionResolution: { ...previousResolution, status: 'in-play-box', phase: 'queued-for-batch-commit', resolvedAt: new Date().toISOString(), week, selectedGames: 1, message: 'Selection staged in Play Box; no bet has been committed.' } });
     try { await writePlayBox(dataFolder.handle, next); }
     catch (error) {
       await updateSeasonProfile(dataFolder.handle, profile.id, { selectedLines: previousSelection, selectionResolution: previousResolution });
@@ -623,7 +640,7 @@ export default function App() {
     const profile = profiles.find((entry) => entry.id === item.profileId);
     const shouldClear = profile?.selectedLines?.[0]?.playBoxItemId === item.id && profile.selectedLines[0].playBoxStatus === 'in-play-box';
     if (shouldClear) {
-      await updateSeasonProfile(dataFolder.handle, profile.id, { selectedLines: [], selectionResolution: { ...(profile.selectionResolution || {}), status: 'none', phase: 'removed-from-play-box', selectedGames: 0, message: 'Selection removed from Play Box.' } });
+      await updateSeasonProfile(dataFolder.handle, profile.id, { activePlayer: true, selectedLines: [], selectionResolution: { ...(profile.selectionResolution || {}), status: 'none', phase: 'removed-from-play-box', selectedGames: 0, message: 'Selection removed from Play Box.' } });
     }
     try { await writePlayBox(dataFolder.handle, next); }
     catch (error) {
