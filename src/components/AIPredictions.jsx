@@ -27,9 +27,13 @@ function closeDate(iso) {
   return iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
 }
 function marketTeamName(m) {
-  const text = (m.subtitle || m.title || '').replace(/^Will\s+(?:the\s+)?/i, '').replace(/\s+score\s+over\s+/i, ' over ');
+  const subtitle = String(m.subtitle || '').trim();
+  const source = subtitle && !/^(yes|no)$/i.test(subtitle) ? subtitle : (m.title || '');
+  const text = String(source).replace(/^Will\s+(?:the\s+)?/i, '').replace(/\s+score\s+over\s+/i, ' over ');
   const match = text.match(/^(.+?)\s+over\s+[\d.]+/i);
-  return (match ? match[1] : text).replace(/\s+(?:wins|to win|win)$/i, '').trim();
+  return (match ? match[1] : text)
+    .replace(/\s+(?:wins?|to win)(?:\s+on\s+.*)?[?.!]*$/i, '')
+    .trim();
 }
 function eventIdentity(m) { return String(m?.eventTicker || m?.ticker || '').split('-').slice(1, 2)[0] || ''; }
 function normalizedTeam(value) { return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
