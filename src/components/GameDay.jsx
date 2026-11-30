@@ -530,14 +530,6 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
           <div className="kalshi-position-links"><small>SEASON PIECES</small><div>{position.matchedPieces.map((piece) => <span className="kalshi-piece-match" key={piece.id}>{piece.name} · #{piece.id}</span>)}</div></div>
         </article>)}</div>}
       </section>
-      {visiblePieces.filter((p) => String(p.status || 'active').toLowerCase() === 'active').map((piece) => {
-        // Game Day's upcoming schedule is for actual committed exposure only.
-        // Uncommitted selections and ordinary open market/prediction records must
-        // never appear as scheduled plays for a season piece.
-        const matches = piece.trades.filter((trade) => trade.week === (piece.nextScheduledWeek || 'week1') && isPendingCommittedTrade(trade, new Map(Object.entries(marketsByTicker))));
-        return <div className="game-day-schedule-piece" key={piece.id}><div><b>{piece.name}</b><small>{piece.nextScheduledWeek || 'week1'}</small></div>{matches.length ? matches.map((trade) => <div className="game-day-match" key={trade.id}><b>{trade.matchup}</b><span>{[trade.market, trade.side, trade.status, trade.buyoutArrow ? 'BUYOUT ' + trade.buyoutArrow : '', trade.buyoutSignal ? '! ' + String(trade.buyoutSignal).toUpperCase() + ' · ' + (trade.slowPaceExplanation || 'Pacing review pending') : '', ...formatScheduleTimes(trade)].filter(Boolean).join(' · ')}</span></div>) : <span className="game-day-no-matches">No committed plays assigned to this piece for this week yet.</span>}</div>;
-      })}
-      {!visiblePieces.some((p) => String(p.status || 'active').toLowerCase() === 'active') && <div className="empty-state"><Users size={22}/><b>No active pieces in this view</b></div>}
     </section>
     <section className="panel game-day-earnings">
       <div className="panel-heading"><div><h2>Earnings</h2><p>Current worth for each season piece, including settled payouts</p></div></div>
