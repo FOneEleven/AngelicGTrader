@@ -1909,10 +1909,11 @@ export default function App() {
     setActive('AI Predictions');
   }, [dataFolder]);
 
-  // Auto mode selects one eligible active piece at random every minute.
+  // Auto mode runs only from the Dashboard. Navigating to AI Predictions
+  // must remain a passive cache view and must never implicitly start a piece.
   useEffect(() => {
     const root = dataFolder?.handle;
-    if (!root) return undefined;
+    if (!root || active !== 'Dashboard') return undefined;
     let cancelled = false;
     let running = false;
     const tick = async () => {
@@ -1945,7 +1946,7 @@ export default function App() {
     };
     const timer = window.setInterval(tick, 60_000);
     return () => { cancelled = true; window.clearInterval(timer); };
-  }, [dataFolder, autoPlayLock, scanRequest, committingPlayBox, refreshKey, handleStartWeek]);
+  }, [dataFolder, active, autoPlayLock, scanRequest, committingPlayBox, refreshKey, handleStartWeek]);
 
   return <div className="app-shell">
     <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
