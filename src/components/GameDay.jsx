@@ -3,7 +3,7 @@ import { Trophy, RefreshCw, Users, CalendarDays } from 'lucide-react';
 import SeasonPieceEntry from './SeasonPieceEntry';
 import { listSeasonProfiles, readSeasonTrades, updateSeasonProfile, advanceSeasonWeek, confirmedWalletReturns, readInactivePieces, removeInactivePiece, readPlayBox, writePlayBox, archiveInactivePiece } from '../lib/dataModel';
 import { readCache as readMarketCache, upsertCacheMarkets } from '../lib/marketCache';
-import { fetchMarketResolutions } from '../lib/kalshi';
+import { fetchMarketResolutions, fetchGameScoreResolutions } from '../lib/kalshi';
 
 const FILTERS = [{ id: 'active', label: 'Active' }, { id: 'all', label: 'All' }, { id: 'winners', label: 'Highest winners' }];
 const isLoss = (trade) => /^(lost|loss|settled_loss|settled-loss)$/i.test(String(trade.outcome || trade.status || '')) || Number(trade.earnings ?? trade.profit ?? 0) < 0;
@@ -16,7 +16,8 @@ const isPendingCommittedTrade = (trade, marketByTicker = new Map()) => {
     trade.finalInterrogation?.scoreboard?.status || ''
   ).trim().toUpperCase().replace(/[ -]+/g, '_');
   const scoreboardFinal = /(^|_)(FINAL|COMPLETED|FULL_TIME|GAME_OVER|STATUS_FINAL)(_|$)/.test(scoreboardStatus);
-  const market = marketByTicker instanceof Map ? marketByTicker.get(String(trade.ticker || '')) : null;
+  const ticker = String(trade.ticker || '');
+  const market = marketByTicker instanceof Map ? marketByTicker.get(ticker) : (marketByTicker && typeof marketByTicker === 'object' ? marketByTicker[ticker] : null);
   const marketStatus = String(market?.status || '').toLowerCase();
   const marketSettled = ['resolved', 'settled', 'final', 'determined'].includes(marketStatus) || ['yes', 'no'].includes(String(market?.result || '').toLowerCase());
   const committed = trade.source === 'play-box' || Boolean(trade.orderGroupId) || String(trade.id || '').startsWith('playbox-trade-');
@@ -41,7 +42,8 @@ function getPiecePositionValue(trades, marketByTicker = new Map()) {
   if (!committed.length) return null;
   let total = 0;
   for (const trade of committed) {
-    const market = marketByTicker.get(String(trade.ticker || ''));
+    const ticker = String(trade.ticker || '');
+    const market = marketByTicker instanceof Map ? marketByTicker.get(ticker) : (marketByTicker && typeof marketByTicker === 'object' ? marketByTicker[ticker] : null);
     const side = String(trade.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
     const rawBid = side === 'NO' ? market?.noBid : market?.yesBid;
     const bid = rawBid == null || rawBid === '' ? NaN : Number(rawBid);
@@ -153,7 +155,35 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
         ...profile,
         selectedLines: (profile.selectedLines || []).map(enrichTimes),
       }));
-      const entries = await Promise.all(nextProfiles.map(async (profile) => [profile.id, (await readSeasonTrades(root, profile)).map(enrichTimes)]));
+      let entries = await Promise.all(nextProfiles.map(async (profile) => [profile.id, (await readSeasonTrades(root, profile)).map(enrichTimes)]));
+      const scoreGames = entries.flatMap(([, trades]) => trades.filter((trade) =>
+        trade.source === 'play-box' || Boolean(trade.orderGroupId) || String(trade.id || '').startsWith('playbox-trade-')
+      ).map((trade) => {
+        const marketTeam = String(trade.market || '').match(/^(.+?)\\s+(?:over|under)\\s+[\\d.]+/i)?.[1]?.trim() || '';
+        const marketLine = String(trade.market || '').match(/(?:over|under)\\s+([\\d.]+)/i)?.[1];
+        return {
+          ticker: trade.ticker,
+          league: trade.league || String(trade.ticker || '').match(/^KX(NFL|NBA|MLB)/i)?.[1] || '',
+          team: trade.team || marketTeam,
+          opponent: trade.opponent || String(trade.matchup || trade.event || '').split(/\\s+(?:vs\\.?|at|@)\\s+/i).find((name) => name && name !== marketTeam) || '',
+          line: trade.line ?? (marketLine ? Number(marketLine) : null),
+          side: trade.side,
+          gameTime: trade.gameTime || trade.occurrenceTime || trade.eventTime || trade.resolutionDetails?.scoreboard?.eventStartTime || null,
+        };
+      }).filter((game) => game.ticker && game.team && game.opponent && game.league));
+      let scoreByTicker = new Map();
+      try {
+        const scores = await fetchGameScoreResolutions(scoreGames);
+        scores.forEach((score) => scoreByTicker.set(score.ticker, score));
+      } catch (scoreError) {
+        console.warn('Game Day scoreboard refresh failed:', scoreError);
+      }
+      entries = entries.map(([profileId, trades]) => [profileId, trades.map((trade) => {
+        const score = scoreByTicker.get(trade.ticker);
+        return score?.verified && (score.resolved === true || /^(FINAL|COMPLETED|FULL_TIME|GAME_OVER)$/i.test(String(score.status || '')))
+          ? { ...trade, scoreboardStatus: score.status || 'FINAL', resolutionStatus: score.resolved ? 'resolved' : trade.resolutionStatus, resolutionDetails: { ...(trade.resolutionDetails || {}), scoreboard: score } }
+          : trade;
+      })]);
       const map = Object.fromEntries(entries);
       const committedTickers = [...new Set(entries.flatMap(([, trades]) =>
         trades.filter((trade) => isPendingCommittedTrade(trade)).map((trade) => trade.ticker).filter(Boolean)
@@ -174,13 +204,13 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
       for (let profile of [...nextProfiles]) {
         const profileTrades = map[profile.id] || [];
         let selectedLine = profile.selectedLines?.[0];
-        const pendingTrade = profileTrades.find((trade) => isPendingCommittedTrade(trade)) || null;
+        const pendingTrade = profileTrades.find((trade) => isPendingCommittedTrade(trade, currentMarketByTicker)) || null;
         const currentWeek = profile.nextScheduledWeek || pendingTrade?.week || 'week1';
         const committedTrade = (selectedLine?.ticker
           ? profileTrades.find((trade) =>
               trade.ticker === selectedLine.ticker &&
               trade.week === currentWeek &&
-              isPendingCommittedTrade(trade)
+              isPendingCommittedTrade(trade, currentMarketByTicker)
             )
           : null) || pendingTrade;
         // A committed match makes the piece unavailable for another selection,
@@ -231,6 +261,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
           profile = repaired;
           selectedLine = repairedLine;
         }
+        const hasResolvedMatch = profileTrades.some((trade) => /^(FINAL|COMPLETED|FULL_TIME|GAME_OVER)$/i.test(String(trade.scoreboardStatus || trade.resolutionDetails?.scoreboard?.status || '')) || ['resolved', 'settled', 'final', 'determined'].includes(String(trade.resolutionStatus || trade.status || '').toLowerCase()));
         const hasResolvedWin = profileTrades.some((trade) => trade.outcome === 'won' || (trade.resolutionStatus === 'resolved' && trade.walletReturnConfirmed === true));
         if (!pendingTrade && profile.activePlayer !== false && profileTrades.some(isLoss)) {
           const updated = await updateSeasonProfile(root, profile.id, {
@@ -242,6 +273,22 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
           await archiveInactivePiece(root, updated, profileTrades, updated.inactiveReason);
           setInactivePieces(await readInactivePieces(root));
           nextProfiles = nextProfiles.map((p) => p.id === updated.id ? updated : p);
+        } else if (!pendingTrade && hasResolvedMatch && profile.selectedLines?.some((line) => line?.ticker && line.playBoxStatus === 'committed')) {
+          const resolvedProfile = await updateSeasonProfile(root, profile.id, {
+            status: String(profile.status || '').toLowerCase() === 'reserve' ? 'reserve' : 'active',
+            activePlayer: true,
+            selectedLines: [],
+            selectionResolution: {
+              ...(profile.selectionResolution || {}),
+              status: 'resolved',
+              phase: 'committed-match-resolved',
+              resolvedAt: new Date().toISOString(),
+              week: profile.nextScheduledWeek || profile.selectedLines?.[0]?.week || 'week1',
+              selectedGames: 0,
+              message: 'The committed match is complete. The piece is no longer pending.',
+            },
+          });
+          nextProfiles = nextProfiles.map((p) => p.id === resolvedProfile.id ? resolvedProfile : p);
         } else if (!pendingTrade && !committedTrade && !hasResolvedWin && profile.nextScheduledWeek !== 'week1' && profile.status !== 'reserve') {
           const selectedLines = (profile.selectedLines || []).map((line) => ({ ...line, week: 'week1' }));
           const reset = await updateSeasonProfile(root, profile.id, {
@@ -294,7 +341,29 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
           ])),
           readMarketCache(root),
         ]);
-        const committedTickers = [...new Set(entries.flatMap(([, trades]) =>
+        const scoreGames = entries.flatMap(([, trades]) => trades.filter((trade) =>
+          trade.source === 'play-box' || Boolean(trade.orderGroupId) || String(trade.id || '').startsWith('playbox-trade-')
+        ).map((trade) => {
+          const marketTeam = String(trade.market || '').match(/^(.+?)\\s+(?:over|under)\\s+[\\d.]+/i)?.[1]?.trim() || '';
+          const marketLine = String(trade.market || '').match(/(?:over|under)\\s+([\\d.]+)/i)?.[1];
+          const matchup = String(trade.matchup || trade.event || '');
+          const opponent = trade.opponent || matchup.split(/\\s+(?:vs\\.?|at|@)\\s+/i).find((name) => name && name !== marketTeam) || '';
+          return { ticker: trade.ticker, league: trade.league || String(trade.ticker || '').match(/^KX(NFL|NBA|MLB)/i)?.[1] || '', team: trade.team || marketTeam, opponent, line: trade.line ?? (marketLine ? Number(marketLine) : null), side: trade.side, gameTime: trade.gameTime || trade.occurrenceTime || trade.eventTime || trade.resolutionDetails?.scoreboard?.eventStartTime || null };
+        }).filter((game) => game.ticker && game.team && game.opponent && game.league));
+        let scoreByTicker = new Map();
+        try {
+          const scores = await fetchGameScoreResolutions(scoreGames);
+          scores.forEach((score) => scoreByTicker.set(score.ticker, score));
+        } catch (scoreError) {
+          console.warn('Game Day scoreboard monitor failed:', scoreError);
+        }
+        const refreshedEntries = entries.map(([profileId, trades]) => [profileId, trades.map((trade) => {
+          const score = scoreByTicker.get(trade.ticker);
+          return score?.verified && (score.resolved === true || /^(FINAL|COMPLETED|FULL_TIME|GAME_OVER)$/i.test(String(score.status || '')))
+            ? { ...trade, scoreboardStatus: score.status || 'FINAL', resolutionStatus: score.resolved ? 'resolved' : trade.resolutionStatus, resolutionDetails: { ...(trade.resolutionDetails || {}), scoreboard: score } }
+            : trade;
+        })]);
+        const committedTickers = [...new Set(refreshedEntries.flatMap(([, trades]) =>
           trades.filter((trade) => isPendingCommittedTrade(trade)).map((trade) => trade.ticker).filter(Boolean)
         ))];
         let freshMarkets = [];
@@ -309,7 +378,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
         committedTickers.forEach((ticker) => currentMarketByTicker.delete(ticker));
         freshMarkets.filter((market) => market?.ticker && !market.error).forEach((market) => currentMarketByTicker.set(market.ticker, market));
         if (!cancelled) {
-          setTradesByPiece(Object.fromEntries(entries));
+          setTradesByPiece(Object.fromEntries(refreshedEntries));
           setMarketsByTicker(Object.fromEntries(currentMarketByTicker));
         }
       } catch (error) {
