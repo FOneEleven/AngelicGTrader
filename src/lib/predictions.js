@@ -58,7 +58,7 @@ export function computePredictions(markets, opts = {}) {
   const teamTotals = markets.filter((m) => {
     if (!TEAM_TOTAL.test(m.ticker || '')) return false;
     const status = String(m.status || '').toLowerCase();
-    if ((status && !['open', 'active'].includes(status)) || m.isClosed === true) return false;
+    if ((status && !['open', 'active', 'unopened'].includes(status)) || m.isClosed === true) return false;
     const eventStart = resolveGameTime(m);
     const eventStartMs = eventStart ? Date.parse(eventStart) : NaN;
     if (!Number.isFinite(eventStartMs) || eventStartMs <= now) return false;
