@@ -257,14 +257,31 @@ async function fetchMlbScoreboard(ranges) {
   return [...unique.values()];
 }
 
-function eventMatchesTeams(event, team, opponent) {
-  const homeMatches = event.homeTeam.some((name) => namesMatch(name, team));
-  const awayMatches = event.awayTeam.some((name) => namesMatch(name, team));
+function canonicalTeamName(value, league) {
+  const normalized = normalizeName(value);
+  if (String(league || '').toUpperCase() === 'NBA') {
+    // Kalshi's abbreviated display label "Los Angeles C" represents the
+    // Clippers (LAC); ESPN exposes the full franchise name.
+    if (normalized === 'losangelesc' || normalized === 'lac') return 'losangelesclippers';
+    if (normalized === 'losangelesl' || normalized === 'lal') return 'losangeleslakers';
+  }
+  return normalized;
+}
+
+function leagueNamesMatch(a, b, league) {
+  const left = canonicalTeamName(a, league);
+  const right = canonicalTeamName(b, league);
+  return !!left && !!right && (left === right || left.includes(right) || right.includes(left));
+}
+
+function eventMatchesTeams(event, team, opponent, league) {
+  const homeMatches = event.homeTeam.some((name) => leagueNamesMatch(name, team, league));
+  const awayMatches = event.awayTeam.some((name) => leagueNamesMatch(name, team, league));
   if (!homeMatches && !awayMatches) return false;
   if (!opponent) return false;
   return homeMatches
-    ? event.awayTeam.some((name) => namesMatch(name, opponent))
-    : event.homeTeam.some((name) => namesMatch(name, opponent));
+    ? event.awayTeam.some((name) => leagueNamesMatch(name, opponent, league))
+    : event.homeTeam.some((name) => leagueNamesMatch(name, opponent, league));
 }
 
 async function verifyLiveScoreboard({ league, team, opponent, eventStart }) {
@@ -286,7 +303,7 @@ async function verifyLiveScoreboard({ league, team, opponent, eventStart }) {
     return { verified: false, status: 'UNKNOWN', reason: error.message || 'Live scoreboard could not be reached.', checkedRanges: ranges };
   }
 
-  const matches = events.filter((event) => eventMatchesTeams(event, team, opponent));
+  const matches = events.filter((event) => eventMatchesTeams(event, team, opponent, normalizedLeague));
   if (!matches.length) {
     return {
       verified: false, status: 'UNKNOWN',
