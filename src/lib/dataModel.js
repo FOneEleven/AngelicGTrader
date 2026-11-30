@@ -464,7 +464,24 @@ export async function writeAIPredictionSelections(root, selections) {
 // Save every scanner-qualified candidate after its final matchup interrogation.
 // These are review/history entries, not trades: they are not added to weekly trades
 // and therefore cannot affect piece worth or wallet-return accounting.
+const dashboardRecordWriteQueues = new WeakMap();
+
+async function withDashboardRecordWriteLock(root, operation) {
+  const previous = dashboardRecordWriteQueues.get(root) || Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => { release = resolve; });
+  dashboardRecordWriteQueues.set(root, current);
+  await previous.catch(() => {});
+  try {
+    return await operation();
+  } finally {
+    release();
+    if (dashboardRecordWriteQueues.get(root) === current) dashboardRecordWriteQueues.delete(root);
+  }
+}
+
 export async function appendQualifiedCandidate(root, candidate) {
+  return withDashboardRecordWriteLock(root, async () => {
   const metaDir = await root.getDirectoryHandle(META, { create: true });
   const file = await metaDir.getFileHandle('records.txt', { create: true });
   const existing = await (await file.getFile()).text().catch(() => '');
@@ -511,6 +528,7 @@ export async function appendQualifiedCandidate(root, candidate) {
   await writer.write(withoutPrevious.join('\n') + '\n' + row + '\n');
   await writer.close();
   return { ...candidate, id, isQualifiedCandidate: true };
+  });
 }
 
 // Update one qualified-review record in the canonical Dashboard feed without
