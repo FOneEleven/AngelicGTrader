@@ -475,7 +475,7 @@ export async function appendQualifiedCandidate(root, candidate) {
     Math.round((Number(candidate.probability) || 0) * 100), 0, 'paper',
     candidate.status || 'qualified-review',
     JSON.stringify({
-      isQualifiedCandidate: true, ticker: candidate.ticker || null,
+      isQualifiedCandidate: true, source: candidate.source || 'qualified-candidate', ticker: candidate.ticker || null,
       marketType: candidate.marketType || 'team-total',
       league: candidate.league || null, team: candidate.team || null, opponent: candidate.opponent || null,
       gameTime: candidate.gameTime || null, occurrenceTime: candidate.occurrenceTime || candidate.gameTime || null,
