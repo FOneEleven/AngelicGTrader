@@ -406,10 +406,9 @@ function eligibilityResult(verdict, reason, market, scoreboard) {
       fantasyUpsideAssessment: 'Not evaluated.',
       reasoning: [reason],
       advantages: [],
-      risks: [
-        'A Kalshi market being active does not establish that the underlying game is pregame.',
-        'A rising payout multiple may reflect holders selling out of a losing position after the event has started or been decided.',
-      ],
+      // The first risk is surfaced as the dashboard's verdict reason. Keep it
+      // tied to the actual eligibility failure; game-start state is not a rejection.
+      risks: [reason],
       missingData: verdict === 'REVIEW' ? [reason] : [],
     },
     scoreboard: scoreboard || null,
