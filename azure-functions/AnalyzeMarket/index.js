@@ -335,6 +335,77 @@ app.http('AnalyzeMarket', {
     }
     const legacyLog = (...args) => context.log(...args);
     legacyLog.error = (...args) => context.error(...args);
+
+    // The browser sends up to five complete ladders in one HTTP request.
+    // Each rung is analyzed using the same validated single-market pipeline;
+    // process a small number concurrently to avoid overwhelming OpenAI/Azure.
+    if (request.method !== 'OPTIONS' && Array.isArray(body.ladders)) {
+      if (!body.ladders.length || body.ladders.length > 5) {
+        return { status: 400, headers: CORS, body: JSON.stringify({ error: 'Batch must contain between 1 and 5 ladders.' }) };
+      }
+      const tasks = [];
+      for (const [ladderIndex, ladder] of body.ladders.entries()) {
+        if (!ladder || !ladder.teamStats || !Array.isArray(ladder.markets) || !ladder.markets.length) {
+          return { status: 400, headers: CORS, body: JSON.stringify({ error: 'Ladder ' + (ladderIndex + 1) + ' is missing teamStats or markets.' }) };
+        }
+        for (const rung of ladder.markets) {
+          if (!rung?.ticker) {
+            return { status: 400, headers: CORS, body: JSON.stringify({ error: 'Ladder ' + (ladderIndex + 1) + ' contains a market without a ticker.' }) };
+          }
+          tasks.push({
+            ticker: rung.ticker,
+            body: {
+              market: {
+                ...rung,
+                title: rung.title || ladder.team + ' over ' + rung.line,
+                league: ladder.league,
+                team: ladder.team,
+                opponent: ladder.opponent || ladder.opponentStats?.name || '',
+                gameTime: ladder.gameTime || rung.gameTime || null,
+                closeTime: ladder.closeTime || rung.closeTime || null,
+              },
+              teamStats: ladder.teamStats,
+              opponentStats: ladder.opponentStats || null,
+              context: ladder.context || {},
+            },
+          });
+        }
+      }
+
+      const results = new Array(tasks.length);
+      let cursor = 0;
+      const workers = Array.from({ length: Math.min(5, tasks.length) }, async () => {
+        while (cursor < tasks.length) {
+          const index = cursor++;
+          const task = tasks[index];
+          const itemContext = { log: legacyLog, res: null };
+          await analyzeMarketHandler(itemContext, { method: 'POST', body: task.body });
+          const response = itemContext.res || { status: 502, body: JSON.stringify({ error: 'Analysis returned no response.' }) };
+          let data = null;
+          try { data = JSON.parse(response.body || '{}'); } catch { data = null; }
+          results[index] = {
+            ticker: task.ticker,
+            data: response.status >= 200 && response.status < 300 ? data : null,
+            ...(response.status >= 200 && response.status < 300 ? {} : { error: data?.error || 'Market analysis failed with HTTP ' + response.status }),
+          };
+        }
+      });
+      await Promise.all(workers);
+      const failed = results.filter((item) => !item.data);
+      if (failed.length) {
+        return {
+          status: 502,
+          headers: CORS,
+          body: JSON.stringify({
+            error: 'Batch analysis failed for ' + failed.length + ' of ' + tasks.length + ' markets.',
+            failures: failed.map(({ ticker, error }) => ({ ticker, error })),
+            results,
+          }),
+        };
+      }
+      return { status: 200, headers: CORS, body: JSON.stringify({ results }) };
+    }
+
     const legacyContext = { log: legacyLog, res: null };
     await analyzeMarketHandler(legacyContext, { method: request.method, body });
     const result = legacyContext.res || { status: 204, headers: CORS, body: '' };
