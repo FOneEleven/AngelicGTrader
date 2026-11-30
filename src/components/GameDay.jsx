@@ -165,7 +165,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
           ticker: trade.ticker,
           league: trade.league || String(trade.ticker || '').match(/^KX(NFL|NBA|MLB)/i)?.[1] || '',
           team: trade.team || marketTeam,
-          opponent: trade.opponent || String(trade.matchup || trade.event || '').split(/\s+(?:vs\\.?|at|@)\s+/i).find((name) => name && name !== marketTeam) || '',
+          opponent: trade.opponent || (() => { const team = trade.team || marketTeam; return String(trade.matchup || trade.event || '').split(/\s+(?:vs\.?|at|@)\s+/i).map((name) => name.trim()).find((name) => name && name.toLowerCase() !== String(team).toLowerCase()) || ''; })(),
           line: trade.line ?? (marketLine ? Number(marketLine) : null),
           side: trade.side,
           gameTime: trade.gameTime || trade.occurrenceTime || trade.eventTime || trade.resolutionDetails?.scoreboard?.eventStartTime || null,
@@ -347,7 +347,8 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
           const marketTeam = String(trade.market || '').match(/^(.+?)\s+(?:over|under)\s+[\d.]+/i)?.[1]?.trim() || '';
           const marketLine = String(trade.market || '').match(/(?:over|under)\s+([\d.]+)/i)?.[1];
           const matchup = String(trade.matchup || trade.event || '');
-          const opponent = trade.opponent || matchup.split(/\s+(?:vs\\.?|at|@)\s+/i).find((name) => name && name !== marketTeam) || '';
+          const team = trade.team || marketTeam;
+          const opponent = trade.opponent || matchup.split(/\s+(?:vs\.?|at|@)\s+/i).map((name) => name.trim()).find((name) => name && name.toLowerCase() !== String(team).toLowerCase()) || '';
           return { ticker: trade.ticker, league: trade.league || String(trade.ticker || '').match(/^KX(NFL|NBA|MLB)/i)?.[1] || '', team: trade.team || marketTeam, opponent, line: trade.line ?? (marketLine ? Number(marketLine) : null), side: trade.side, gameTime: trade.gameTime || trade.occurrenceTime || trade.eventTime || trade.resolutionDetails?.scoreboard?.eventStartTime || null };
         }).filter((game) => game.ticker && game.team && game.opponent && game.league));
         let scoreByTicker = new Map();
