@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw, PlusCircle, WalletCards, Scissors } from 'lucide-react';
-import { createSeasonProfile, listSeasonProfiles, updateSeasonProfile, reserveSeasonPiece, restoreSeasonPiece, splitSeasonPiece, readSeasonTrades, confirmedWalletReturns } from '../lib/dataModel';
+import { createSeasonProfile, listSeasonProfiles, updateSeasonProfile, reserveSeasonPiece, restoreSeasonPiece, deleteSeasonPiece, splitSeasonPiece, readSeasonTrades, confirmedWalletReturns } from '../lib/dataModel';
 import SeasonToken from './SeasonToken';
 import SeasonPieceEntry from './SeasonPieceEntry';
 
@@ -58,6 +58,21 @@ export default function Recommendations({ dataFolder, paperMode: currentPaperMod
       onActivity?.('PIECE_RESERVED', updated.name + ' moved to reserve');
     } catch (e) { setError(e.message || 'Could not move piece to reserve'); }
   }
+  async function removePiece(profile) {
+    const confirmed = window.confirm('Permanently delete "' + profile.name + '"? This removes the season piece, its locally saved trade/record history, and its staged Play Box entries. This cannot be undone and does not cancel any live Kalshi orders.');
+    if (!confirmed) return;
+    setBusy(true); setError('');
+    try {
+      const result = await deleteSeasonPiece(root, profile.id);
+      setSeasons((old) => old.filter((item) => item.id !== profile.id));
+      setPieceProfit((old) => { const next = { ...old }; delete next[profile.id]; return next; });
+      setSplitCounts((old) => { const next = { ...old }; delete next[profile.id]; return next; });
+      if (splitConfirm === profile.id) setSplitConfirm(null);
+      onActivity?.('PIECE_DELETED', profile.name + ' deleted · ' + result.deletedTrades + ' piece-owned trade records removed');
+    } catch (e) { setError(e.message || 'Could not delete season piece'); }
+    finally { setBusy(false); }
+  }
+
   async function returnToActive(profile) {
     try {
       const updated = await restoreSeasonPiece(root, profile.id);
@@ -148,7 +163,7 @@ export default function Recommendations({ dataFolder, paperMode: currentPaperMod
               <label>Piece quota value <input type="number" min="0" step="0.01" value={quota} onChange={(e) => updatePiece(s, { quotaValue: Math.max(0, Number(e.target.value) || 0) })}/></label>
               <label>Split into <select value={splitCounts[s.id] || s.splitCount || 2} onChange={(e) => setSplitCounts((old) => ({ ...old, [s.id]: Number(e.target.value) }))}>{Array.from({ length: 19 }, (_, i) => i + 2).map((n) => <option key={n} value={n}>{n} pieces</option>)}</select></label>
               <button className="secondary-btn" disabled={busy || currentWorth <= 0 || !!s.splitInto?.length} onClick={() => setSplitConfirm(s.id)}><Scissors size={14}/> Split piece</button>
-              <button className="secondary-btn" disabled={busy} onClick={() => moveToReserve(s)}>Move to reserve</button>
+              <button className="secondary-btn" disabled={busy} onClick={() => moveToReserve(s)}>Move to reserve</button>\n               <button type="button" className="danger-btn season-piece-delete-btn" disabled={busy} onClick={() => removePiece(s)}>Delete season piece</button>
               {splitConfirm === s.id && <div className="split-confirm"><span>Divide {money(currentWorth)} into {Number(splitCounts[s.id] || s.splitCount || 2)} equal-value pieces?</span><button className="primary-btn" disabled={busy} onClick={() => confirmSplit(s)}>Confirm split</button><button className="secondary-btn" onClick={() => setSplitConfirm(null)}>Cancel</button></div>}
             </div>
             <small>Next scheduled: {s.nextScheduledWeek || 'week1'}</small>
@@ -163,7 +178,7 @@ export default function Recommendations({ dataFolder, paperMode: currentPaperMod
           <SeasonPieceEntry profile={s} earnings={pieceProfit[s.id] || 0} onUpdate={updatePiece} onNavigate={onNavigate}/>
           <div className="piece-quota-controls">
             <span>Reserved {s.reservedAt ? new Date(s.reservedAt).toLocaleString() : ''}</span>
-            <button className="primary-btn" disabled={busy} onClick={() => returnToActive(s)}>Return to Active</button>
+            <button className="primary-btn" disabled={busy} onClick={() => returnToActive(s)}>Return to Active</button>\n             <button type="button" className="danger-btn season-piece-delete-btn" disabled={busy} onClick={() => removePiece(s)}>Delete season piece</button>
           </div>
         </div>
       </div>)}</div> : <div className="empty-state"><b>Reserve is empty</b><span>Pieces moved out of Active will appear here.</span></div>}
