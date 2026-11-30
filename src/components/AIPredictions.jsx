@@ -153,12 +153,30 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
   const [pieceQuotaFilled, setPieceQuotaFilled] = useState(false);
   const [otherPieceTickers, setOtherPieceTickers] = useState([]);
   const handledScanRef = useRef(null);
+  const lastObservedAnalysisRequestRef = useRef('');
   const lastStatsRefreshRef = useRef(null);
   const debugEntriesRef = useRef([]);
   const persistedDebugKeysRef = useRef(new Set());
   const persistedDebugRootRef = useRef(null);
   const debugWritePromiseRef = useRef(Promise.resolve());
   const root = dataFolder?.handle;
+
+  useEffect(() => {
+    const requestId = scanRequest?.requestId;
+    if (!requestId || lastObservedAnalysisRequestRef.current === requestId) return;
+    lastObservedAnalysisRequestRef.current = requestId;
+    const profileMatches = !!seasonProfile && seasonProfile.id === scanRequest.profileId;
+    updateDebugEntries((old) => [...old, {
+      time: new Date().toLocaleTimeString(),
+      message: 'RUN ANALYSIS REQUEST OBSERVED · requestId=' + requestId +
+        ' · mode=' + (scanRequest.mode || 'default') +
+        ' · profileId=' + (scanRequest.profileId || 'missing') +
+        ' · loadedProfile=' + (seasonProfile?.id || 'none') +
+        ' · profileMatch=' + (profileMatches ? 'yes' : 'no') +
+        ' · marketsLoaded=' + (marketsLoaded ? 'yes' : 'no') +
+        ' · predictions=' + predictions.length
+    }]);
+  }, [scanRequest?.requestId, scanRequest?.profileId, scanRequest?.mode, seasonProfile?.id, marketsLoaded, predictions.length]);
 
   function updateDebugEntries(updater) {
     const next = typeof updater === 'function' ? updater(debugEntriesRef.current) : updater;
@@ -1358,8 +1376,23 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
                 setError('');
                 setProgress('Starting analysis for ' + (seasonProfile?.name || 'the selected season piece') + '…');
                 setBatchStatus({ phase: 'starting', message: 'Starting the active season piece analysis routine.', batch: 0, total: predictions.length, ladders: 0, lines: 0 });
+                updateDebugEntries((old) => [...old, {
+                  time: new Date().toLocaleTimeString(),
+                  message: 'RUN ANALYSIS BUTTON PRESSED · selectedPieceId=' + (selectedPieceId || 'missing') +
+                    ' · selectedProfile=' + (seasonProfile?.id || 'none') +
+                    ' · profileActive=' + (seasonProfile?.activePlayer === false ? 'no' : 'yes') +
+                    ' · callback=' + (typeof onAnalyzePiece === 'function' ? 'available' : 'missing') +
+                    ' · predictions=' + predictions.length +
+                    ' · marketsLoaded=' + (marketsLoaded ? 'yes' : 'no')
+                }]);
                 try {
-                  await onAnalyzePiece?.(selectedPieceId);
+                  if (typeof onAnalyzePiece !== 'function') {
+                    updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'RUN ANALYSIS NOT STARTED · onAnalyzePiece callback is not available.' }]);
+                    return;
+                  }
+                  updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'RUN ANALYSIS CALLBACK INVOKING · profileId=' + selectedPieceId }]);
+                  await onAnalyzePiece(selectedPieceId);
+                  updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'RUN ANALYSIS CALLBACK RETURNED · profileId=' + selectedPieceId + ' · waiting for scanRequest to reach the analysis pipeline.' }]);
                 } catch (startError) {
                   const message = startError?.message || 'Could not start active-piece analysis.';
                   setBusy(false);
