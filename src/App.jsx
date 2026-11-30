@@ -1494,8 +1494,11 @@ export default function App() {
     }
     setAutoPlayLock(false); setScanRequest(null);
     if (result.targetRecordId) setDashboardFocusRecordId(result.targetRecordId);
-    setActive('Dashboard'); handleActivity();
-  }, [dataFolder, handleActivity]);
+    // Analysis-only runs are a workspace review flow: keep the user on AI Predictions.
+    // Weekly selection / auto-play flows retain their existing Dashboard return behavior.
+    if (scanRequest?.mode !== 'analysis-only') setActive('Dashboard');
+    handleActivity();
+  }, [dataFolder, handleActivity, scanRequest]);
 
   const handleStartWeek = useCallback(async (profile, { auto = false, analysisOnly = false } = {}) => {
     if (!dataFolder?.handle || !profile) return;
