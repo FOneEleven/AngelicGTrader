@@ -635,8 +635,10 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           const records = await readDashboardRecords(root);
           record = records.find((item) => item.id === scanRequest.targetRecordId);
           if (!record) throw new Error('The Dashboard review record could not be found.');
-          const livePrediction = predictions.find((item) => item.lines?.some((line) => line.ticker === record.ticker));
-          const savedRung = (record.ladderLines || []).find((item) => item.ticker === record.ticker);
+          const targetTicker = scanRequest.targetTicker || record.ticker;
+          const targetSide = String(scanRequest.targetSide || record.side || 'YES').toUpperCase();
+          const livePrediction = predictions.find((item) => item.lines?.some((line) => line.ticker === targetTicker));
+          const savedRung = (record.ladderLines || []).find((item) => item.ticker === targetTicker);
           // A Dashboard record is durable review data. It must remain updateable
           // even when its market has rolled out of the current AI Predictions feed.
           const prediction = livePrediction || {
@@ -649,7 +651,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             closeTime: record.closeTime || null,
             lines: [],
           };
-          let line = livePrediction?.lines?.find((item) => item.ticker === record.ticker) || savedRung || {
+          let line = livePrediction?.lines?.find((item) => item.ticker === targetTicker) || savedRung || {
             ticker: record.ticker, line: record.line ?? record.marketLine,
             yesAsk: record.yesAsk, noAsk: record.noAsk,
           };
@@ -668,7 +670,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           }
           const stats = statsEntry?.data;
           if (!stats?.team || !stats?.opponent) throw new Error('Current team and opponent statistics are not available for this matchup.');
-          const side = String(record.side || 'YES').toUpperCase();
+          const side = targetSide;
           // A single-line review refreshes the entire saved matchup ladder first.
           // Final Interrogation remains scoped to the selected ticker below.
           const freshMarkets = await fetchSportsMarkets();
@@ -721,14 +723,14 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
               modelAnalysis: rungAnalysis,
             };
           });
-          const selectedAnalysis = ladderAnalysisByTicker.get(record.ticker);
-          line = refreshedLadderLines.find((item) => item.ticker === record.ticker) || line;
+          const selectedAnalysis = ladderAnalysisByTicker.get(targetTicker);
+          line = refreshedLadderLines.find((item) => item.ticker === targetTicker) || line;
           const liveRungProbabilityYes = Number(selectedAnalysis?.prediction?.probabilityYes);
           const probability = Number.isFinite(liveRungProbabilityYes) && liveRungProbabilityYes >= 0 && liveRungProbabilityYes <= 1
             ? (side === 'NO' ? 1 - liveRungProbabilityYes : liveRungProbabilityYes)
             : null;
           if (probability == null) throw new Error('The selected rung did not return a valid probability from the refreshed ladder analysis.');
-          const freshMarket = freshMarkets.find((item) => item.ticker === record.ticker) || null;
+          const freshMarket = freshMarkets.find((item) => item.ticker === targetTicker) || null;
           const liveYesAsk = Number(freshMarket?.yesAsk ?? line.yesAsk);
           const liveNoAsk = Number(freshMarket?.noAsk ?? line.noAsk);
           const liveSelectedAsk = side === 'NO' ? liveNoAsk : liveYesAsk;
@@ -742,7 +744,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             throw new Error('The selected line has no valid executable price after the ladder refresh.');
           }
           const market = {
-            ticker: line.ticker,
+            ticker: targetTicker,
             title: prediction.team + ' over ' + line.line + (league === 'MLB' ? ' runs' : ' points'),
             league, team: prediction.team, opponent: stats.opponent.name || '',
             line: line.line,
@@ -752,7 +754,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             gameTime: prediction.occurrenceTime || prediction.gameTime || null,
           };
           const candidate = {
-            predictionKey: prediction.key, ticker: line.ticker, event: prediction.event,
+            predictionKey: prediction.key, ticker: targetTicker, event: prediction.event,
             team: prediction.team, league, line: line.line, side, probability, ask,
             payoutMultiple: ask > 0 ? 1 / ask : 0, edge: probability - ask,
             strategy: seasonProfile.selectionStrategy || seasonProfile.strategy || 'standard',
@@ -802,9 +804,16 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             initialProbabilityCapturedAt: record.initialProbabilityCapturedAt || (finalProbabilityEvaluated ? analyzedAt : null),
             finalSideProbability: finalProbabilityEvaluated ? finalSideProbability : null,
             finalEdge: finalProbabilityEvaluated ? finalSideProbability - ask : null,
+            ticker: targetTicker, line: line.line, side,
+            market: prediction.team + ' over ' + line.line + (league === 'MLB' ? ' runs' : ' pts'),
             finalInterrogation: review, finalInterrogatedAt: analyzedAt,
             singleLineAnalyzedAt: analyzedAt, analysisBlocked: false,
-            ladderLines: refreshedLadderLines,
+            ladderLines: refreshedLadderLines.map((rung) => rung.ticker === targetTicker ? {
+              ...rung, finalInterrogatedAt: analyzedAt, finalVerdict: verdict,
+              finalSideProbability: finalProbabilityEvaluated ? finalSideProbability : null,
+              finalProbabilityYes: finalProbabilityEvaluated ? finalProbability : null,
+              finalProbabilityEvaluated,
+            } : rung),
             baselineAnalysis: selectedAnalysis?.prediction || null,
             status: 'qualified-' + String(verdict).toLowerCase(),
             modelProbability: probability, marketProbability: ask, edge: probability - ask,
