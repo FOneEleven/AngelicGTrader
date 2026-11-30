@@ -1234,7 +1234,7 @@ export default function App() {
           const walletMatched = walletMatchKeys.has(commitmentKey) && walletSide === side && walletExposure > 0;
           const groupStake = Math.max(0, Number(commitmentGroups.get(commitmentKey) || positionStake));
           const allocationRatio = groupStake > 0 ? Math.min(1, positionStake / groupStake) : 1;
-          const walletPositionValue = walletMatched ? Math.round(Math.abs(walletContracts) * buyoutQuote * allocationRatio * 100) / 100 : null;
+          const walletPositionValue = walletMatched && Number.isFinite(bid) && bid > 0 ? Math.round(Math.abs(walletContracts) * bid * allocationRatio * 100) / 100 : null;
           const paperPositionValue = positionStake > 0 && entryPrice > 0
             ? Math.round(positionStake * (buyoutQuote / entryPrice) * 100) / 100
             : positionStake > 0 ? Math.round(positionStake * payoutMultiple * 100) / 100 : null;
