@@ -266,6 +266,22 @@ function probabilityForStat(record = {}, rung = null, side = 'YES') {
   return probabilityFraction(sideValue);
 }
 
+function payoutForStat(record = {}, rung = null, side = 'YES') {
+  const normalizedSide = String(side || record.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
+  const direct = Number(rung?.payoutMultiple ?? record?.payoutMultiple);
+  if (Number.isFinite(direct) && direct > 0) return direct;
+  const ask = Number(normalizedSide === 'NO'
+    ? (rung?.noAsk ?? record?.noAsk)
+    : (rung?.yesAsk ?? record?.yesAsk));
+  if (Number.isFinite(ask) && ask > 0 && ask < 1) return 1 / ask;
+  const selectedAsk = Number(record?.marketProbability);
+  if (normalizedSide === String(record.side || 'YES').toUpperCase() && Number.isFinite(selectedAsk) && selectedAsk > 0 && selectedAsk < 1) return 1 / selectedAsk;
+  const cents = Number(record?.price);
+  return normalizedSide === String(record.side || 'YES').toUpperCase() && Number.isFinite(cents) && cents > 0 && cents < 100
+    ? 100 / cents
+    : null;
+}
+
 function compilePredictionProbabilityStats(records = []) {
   const allPredictions = new Map();
   const playedPredictions = new Map();
@@ -290,7 +306,7 @@ function compilePredictionProbabilityStats(records = []) {
       ].join('|');
       const key = side + '|' + (ticker || event);
       const timestamp = timestampMilliseconds(record.timestamp || record.updatedAt || record.resolvedAt) || 0;
-      const candidate = { side, probability, timestamp };
+      const payoutMultiple = payoutForStat(record, rung, side);\n      const candidate = { side, probability, payoutMultiple, timestamp };
       const previous = allPredictions.get(key);
       if (!previous || timestamp >= previous.timestamp) allPredictions.set(key, candidate);
 
@@ -698,7 +714,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       <div className="notice notice-live"><div className="notice-icon live"><ShieldAlert size={19}/></div><div><b>Live mode is active</b><span>Recommendations are treated as real trades. Paper mode is off.</span></div><span className="live-dot live"></span></div>
     )}
     <div className="stats-grid">
-      <StatCard title="Probability win % · played games" value={"YES " + (predictionProbabilityStats.playedYes == null ? "—" : (predictionProbabilityStats.playedYes * 100).toFixed(1) + "%") + " · NO " + (predictionProbabilityStats.playedNo == null ? "—" : (predictionProbabilityStats.playedNo * 100).toFixed(1) + "%")} note={"Played lines · YES " + predictionProbabilityStats.playedYesCount + " / NO " + predictionProbabilityStats.playedNoCount + "    |    Total predicted games · YES " + (predictionProbabilityStats.totalYes == null ? "—" : (predictionProbabilityStats.totalYes * 100).toFixed(1) + "%") + " / NO " + (predictionProbabilityStats.totalNo == null ? "—" : (predictionProbabilityStats.totalNo * 100).toFixed(1) + "%") + " · " + predictionProbabilityStats.totalCount + " distinct predicted lines"} icon={Radar}/>
+      <StatCard title="Probability win % · played games" value={"YES " + (predictionProbabilityStats.playedYes == null ? "—" : (predictionProbabilityStats.playedYes * 100).toFixed(1) + "%") + " · NO " + (predictionProbabilityStats.playedNo == null ? "—" : (predictionProbabilityStats.playedNo * 100).toFixed(1) + "%")} note={"Highest payout @ this probability · " + (predictionProbabilityStats.highestPlayedPayout == null ? "—" : predictionProbabilityStats.highestPlayedPayout.toFixed(2) + "x") + (predictionProbabilityStats.highestPlayedPayoutSide ? " · " + predictionProbabilityStats.highestPlayedPayoutSide + " " + (predictionProbabilityStats.highestPlayedPayoutProbability * 100).toFixed(1) + "%" : "") + "    |    Total predicted games · YES " + (predictionProbabilityStats.totalYes == null ? "—" : (predictionProbabilityStats.totalYes * 100).toFixed(1) + "%") + " / NO " + (predictionProbabilityStats.totalNo == null ? "—" : (predictionProbabilityStats.totalNo * 100).toFixed(1) + "%") + " · " + predictionProbabilityStats.totalCount + " distinct predicted lines"} icon={Radar}/>
       <StatCard title="Paper predictions" value="0" note="No predictions recorded yet" icon={BrainCircuit} tone="purple"/>
       <StatCard title="Verified win rate" value="—" note="Requires resolved predictions" icon={Target} tone="green"/>
       <StatCard title="Simulated P/L" value="$0.00" note="No simulated trades yet" icon={ChartNoAxesCombined} tone="blue"/>
