@@ -291,7 +291,7 @@ app.http('KalshiAccount', {
         let cursor = '';
         let pageCount = 0;
         do {
-          const query = new URLSearchParams({ limit: '1000' });
+          const query = new URLSearchParams({ limit: '1000', count_filter: 'position' });
           if (cursor) query.set('cursor', cursor);
           const requestPath = PREFIX + '/portfolio/positions?' + query.toString();
           const headers = signRequest(keyId, signingPem, 'GET', requestPath, setStage);
