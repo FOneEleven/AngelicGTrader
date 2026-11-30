@@ -299,7 +299,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
     })().catch((e) => { setMarketsLoaded(true); setError(e.message); });
   }, [root, season, week, scanRequest?.requestId]);
 
-  const { predictions } = useMemo(() => {
+  const { predictions, omittedLadders } = useMemo(() => {
     const filtered = computePredictions(markets);
     const ordered = filtered.predictions.filter((p) =>
       (['NFL', 'NBA', 'MLB'].includes(String(p.league).toUpperCase()) || selectedEntries.includes(p.key)) &&
@@ -309,8 +309,31 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       const bt = Date.parse(b.occurrenceTime || '') || Infinity;
       return at - bt || String(a.key).localeCompare(String(b.key));
     });
-    return { predictions: ordered };
+    return { predictions: ordered, omittedLadders: filtered.omittedLadders || [] };
   }, [markets, selectedEntries, seasonProfile?.strategy]);
+  const omissionDebugSignatureRef = useRef('');
+  useEffect(() => {
+    if (!marketsLoaded) return;
+    const lines = omittedLadders.flatMap((group) => {
+      const header = `OMITTED LADDER · ${group.league || 'SPORT'} · ${group.team} · ${group.event} · ${group.omitted.length} omitted / ${group.eligible.length} eligible`;
+      const details = group.omitted.map((item) =>
+        `  OMITTED ${item.line == null ? '[unparsed line]' : 'line ' + item.line} · ${item.ticker} · status=${item.status} · reason=${item.reason}` +
+        (item.occurrenceTime ? ` · occurrence=${item.occurrenceTime}` : '') +
+        (item.closeTime ? ` · close=${item.closeTime}` : '')
+      );
+      if (group.ladderReason) details.push(`  LADDER NOT LISTED · ${group.ladderReason}`);
+      return [header, ...details];
+    });
+    const report = [
+      `LADDER OMISSION REPORT · ${new Date().toLocaleString()} · ${markets.length} cached markets · ${omittedLadders.length} affected ladders · ${omittedLadders.reduce((sum, group) => sum + group.omitted.length, 0)} omitted contracts`,
+      ...(lines.length ? lines : ['No team-total contracts were omitted by eligibility filters.']),
+    ];
+    const signature = report.join('\\n');
+    if (omissionDebugSignatureRef.current === signature) return;
+    omissionDebugSignatureRef.current = signature;
+    updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: report.join('\\n') }]);
+  }, [marketsLoaded, markets, omittedLadders]);
+
   const predictionDatasetSignature = JSON.stringify({ predictions: predictions.map((p) => ({ key: p.key, event: p.event, opponent: eventOpponent(markets, p.event, p.team), gameTime: p.occurrenceTime || null, lines: p.lines.map((line) => [line.ticker, line.line, line.yesAsk, line.noAsk]), recommended: p.recommended?.ticker || null })) });
   
   // Restore saved model outputs directly by ticker/rung. Opening this page is
