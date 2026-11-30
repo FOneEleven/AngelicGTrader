@@ -664,7 +664,9 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             ticker: line.ticker,
             title: prediction.team + ' over ' + line.line + (league === 'MLB' ? ' runs' : ' points'),
             league, team: prediction.team, opponent: stats.opponent.name || '',
-            line: line.line, yesAsk: line.yesAsk, noAsk: line.noAsk,
+            line: line.line,
+            yesAsk: Number.isFinite(liveYesAsk) ? liveYesAsk : line.yesAsk,
+            noAsk: Number.isFinite(liveNoAsk) ? liveNoAsk : line.noAsk,
             closeTime: prediction.closeTime || null,
             gameTime: prediction.occurrenceTime || prediction.gameTime || null,
           };
