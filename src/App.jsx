@@ -1866,12 +1866,19 @@ export default function App() {
 
   const handleAnalyzePiece = useCallback((profile) => handleStartWeek(profile, { analysisOnly: true }), [handleStartWeek]);
 
-  const handleRunActivePieceAnalysis = useCallback((profile) => {
-    if (!dataFolder?.handle || !profile) return;
-    setAutoPlayLock(false);
-    setScanRequest({ profileId: profile.id, requestId: 'analysis-only-' + profile.id + '-' + Date.now(), mode: 'analysis-only' });
-    setActive('AI Predictions');
-  }, [dataFolder]);
+  const handleRunActivePieceAnalysis = useCallback(async (profileOrId) => {
+    if (!dataFolder?.handle || !profileOrId) return;
+    const profileId = typeof profileOrId === 'string' ? profileOrId : profileOrId.id;
+    if (!profileId) return;
+    try {
+      const profiles = await listSeasonProfiles(dataFolder.handle);
+      const profile = profiles.find((item) => item.id === profileId);
+      if (!profile) return;
+      handleAnalyzePiece(profile);
+    } catch (error) {
+      console.error('Could not resolve the selected season piece for analysis:', error);
+    }
+  }, [dataFolder, handleAnalyzePiece]);
 
   const handleWorkspaceNavigation = useCallback(async (label) => {
     setActive(label);
@@ -2020,7 +2027,7 @@ export default function App() {
           <LiveMarketScanner dataFolder={dataFolder} onActivity={handleActivity} onNavigate={setActive} />
         )}
         {active === 'AI Predictions' && (
-          <AIPredictions dataFolder={dataFolder} onActivity={handleActivity} onNavigate={setActive} scanRequest={scanRequest} onQueueSelection={handleAddToPlayBox} onScanResolved={handleScanResolved} onAnalyzePiece={handleAnalyzePiece} onDashboardRecordSaved={handleDashboardRecordSaved} autoPlayActive={autoPlayLock} />
+          <AIPredictions dataFolder={dataFolder} onActivity={handleActivity} onNavigate={setActive} scanRequest={scanRequest} onQueueSelection={handleAddToPlayBox} onScanResolved={handleScanResolved} onAnalyzePiece={handleRunActivePieceAnalysis} onDashboardRecordSaved={handleDashboardRecordSaved} autoPlayActive={autoPlayLock} />
         )}
         {active === 'Prediction History' && (
           <PredictionHistory dataFolder={dataFolder} refreshKey={refreshKey} onQueueSelection={handleAddToPlayBox} onActivity={handleActivity} />
