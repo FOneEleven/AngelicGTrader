@@ -1353,13 +1353,28 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
               className="secondary-btn"
               style={{width:'100%',marginTop:12,justifyContent:'center'}}
               disabled={!seasonProfile || seasonProfile.activePlayer === false || busy || !predictions.length}
-              onClick={() => onAnalyzePiece?.(selectedPieceId)}
+              onClick={async () => {
+                setBusy(true);
+                setError('');
+                setProgress('Starting analysis for ' + (seasonProfile?.name || 'the selected season piece') + '…');
+                setBatchStatus({ phase: 'starting', message: 'Starting the active season piece analysis routine.', batch: 0, total: predictions.length, ladders: 0, lines: 0 });
+                try {
+                  await onAnalyzePiece?.(selectedPieceId);
+                } catch (startError) {
+                  const message = startError?.message || 'Could not start active-piece analysis.';
+                  setBusy(false);
+                  setProgress('');
+                  setBatchStatus({ phase: 'error', message, batch: 0, total: predictions.length, ladders: 0, lines: 0 });
+                  setError(message);
+                  updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'ANALYSIS START FAILED · ' + message }]);
+                }
+              }}
             >Run Analysis</button>
           </div>
           <div className="notice" role="status" aria-live="polite" style={{display:'block',minWidth:0,minHeight:138,boxSizing:'border-box',overflow:'visible',position:'relative'}}>
             <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>
               <div style={{display:'flex',alignItems:'center',gap:8,minWidth:0}}><RefreshCw size={16} className={busy ? 'spin' : ''}/><b>Active piece activity</b></div>
-              <span className="status-pill">{({ 'cache-read':'Restoring metadata', 'stats-cache':'Statistics cache', 'stats-internet':'Internet statistics', 'analysis-cache':'Model cache', 'analysis-internet':'Internet batch', sending:'Batch request sent', received:'Batch response received', qualifying:'Finding qualifying matches', interrogation:'Final interrogation', complete:'Complete', error:'Error' })[batchStatus.phase] || (busy ? 'Processing' : 'Ready')}</span>
+              <span className="status-pill">{({ 'starting':'Starting analysis', 'cache-read':'Restoring metadata', 'stats-cache':'Statistics cache', 'stats-internet':'Internet statistics', 'analysis-cache':'Model cache', 'analysis-internet':'Internet batch', sending:'Batch request sent', received:'Batch response received', qualifying:'Finding qualifying matches', interrogation:'Final interrogation', complete:'Complete', error:'Error' })[batchStatus.phase] || (busy ? 'Processing' : 'Ready')}</span>
             </div>
             <div style={{marginTop:10,fontWeight:600}}>{progress || batchStatus.message || 'Waiting for this season piece.'}</div>
             <div style={{marginTop:6,fontSize:12,opacity:.82}}>{batchStatus.message}</div>
