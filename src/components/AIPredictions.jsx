@@ -982,7 +982,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
         }
         const sideProbability = candidate.side === 'YES' ? finalProbability : 1 - finalProbability;
         if (review?.interrogation?.probabilityEvaluated === true && (review?.audit?.baseProbabilityYes != null || review?.interrogation?.baseProbabilityYes != null)) {
-          setFinalProbabilities((old) => ({ ...old, [candidate.predictionKey]: { probabilityYes: finalProbability, baselineProbabilityYes: Number(baseline?.prediction?.probabilityYes), motivationAdjustmentPoints: Number(review?.interrogation?.motivationAdjustmentPoints) || 0, startingQbAvailable: review?.interrogation?.startingQbAvailable ?? null, startingQbRationale: review?.interrogation?.startingQbRationale || '' } }));
+          setFinalProbabilities((old) => ({ ...old, [candidate.ticker]: { probabilityYes: finalProbability, baselineProbabilityYes: Number(baseline?.prediction?.probabilityYes), motivationAdjustmentPoints: Number(review?.interrogation?.motivationAdjustmentPoints) || 0, startingQbAvailable: review?.interrogation?.startingQbAvailable ?? null, startingQbRationale: review?.interrogation?.startingQbRationale || '' } }));
         }
         const finalProbabilityFloor = String(candidate.league).toUpperCase() === 'MLB' ? 0.90 : gate.probability;
         if (verdict === 'KEEP' && sideProbability < finalProbabilityFloor) {
@@ -1280,7 +1280,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             <thead><tr><th>GAME START</th><th>LEAGUE</th><th>TEAM / EVENT</th><th>LINE</th><th>SIDE</th><th>ASK</th><th>MODEL PROB.</th><th>EDGE</th><th>PAYOUT</th><th>AI</th><th>ACTION</th></tr></thead>
             <tbody>{predictions.map((p) => {
               const idx = idxFor(p), chosen = p.lines[idx], side = sideFor(p);
-              const analysis = analyses[chosen?.ticker], baseProbability = probabilityFor(analysis, side), finalReview = finalProbabilities[p.key], probability = finalReview ? (side === 'YES' ? finalReview.probabilityYes : 1 - finalReview.probabilityYes) : baseProbability, ask = askFor(chosen, side);
+              const analysis = analyses[chosen?.ticker], baseProbability = probabilityFor(analysis, side), finalReview = finalProbabilities[chosen?.ticker], probability = finalReview ? (side === 'YES' ? finalReview.probabilityYes : 1 - finalReview.probabilityYes) : baseProbability, ask = askFor(chosen, side);
               const edge = probability == null || ask == null ? null : probability - ask;
               const payout = ask > 0 ? 1 / ask : null;
               const already = trades.some((t) => t.ticker === chosen?.ticker && t.side === side);
