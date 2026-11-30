@@ -1003,7 +1003,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           if (review?.interrogation) review.interrogation.risks = [...(review.interrogation.risks || []), 'Money-Line Records require at least 90% final model probability. Market ask and payout are tracked but do not determine record eligibility.'];
         }
         const probabilityEvaluated = review?.interrogation?.probabilityEvaluated === true;
-        const reviewed = { ...candidate, finalVerdict: verdict, finalProbabilityYes: probabilityEvaluated ? finalProbability : null, finalProbabilityEvaluated: probabilityEvaluated, finalSideProbability: probabilityEvaluated ? sideProbability : null, finalEdge: probabilityEvaluated ? sideProbability - candidate.ask : null, finalInterrogation: review, finalInterrogatedAt: new Date().toISOString(), finalReviewError: reviewError };
+        const reviewed = { ...candidate, finalVerdict: verdict, finalProbabilityYes: probabilityEvaluated ? finalProbability : null, finalProbabilityEvaluated: probabilityEvaluated, finalSideProbability: probabilityEvaluated ? sideProbability : null, initialFinalProbabilityYes: probabilityEvaluated ? finalProbability : null, initialFinalSideProbability: probabilityEvaluated ? sideProbability : null, initialProbabilityCapturedAt: probabilityEvaluated ? new Date().toISOString() : null, finalEdge: probabilityEvaluated ? sideProbability - candidate.ask : null, finalInterrogation: review, finalInterrogatedAt: new Date().toISOString(), finalReviewError: reviewError };
         interrogatedCandidates.push(reviewed);
         const interrogationForLog = review?.interrogation || {};
         const diagnostic = {
@@ -1050,6 +1050,9 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             status: 'qualified-' + verdict.toLowerCase(),
             finalVerdict: verdict, finalProbabilityYes: probabilityEvaluated ? finalProbability : null,
             finalProbabilityEvaluated: probabilityEvaluated,
+            initialFinalProbabilityYes: probabilityEvaluated ? finalProbability : null,
+            initialFinalSideProbability: probabilityEvaluated ? sideProbability : null,
+            initialProbabilityCapturedAt: probabilityEvaluated ? reviewed.finalInterrogatedAt : null,
             baselineAnalysis: baseline?.prediction || null, finalInterrogation: review,
           });
         } catch (error) {
