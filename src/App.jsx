@@ -1867,18 +1867,26 @@ export default function App() {
   const handleAnalyzePiece = useCallback((profile) => handleStartWeek(profile, { analysisOnly: true }), [handleStartWeek]);
 
   const handleRunActivePieceAnalysis = useCallback(async (profileOrId) => {
-    if (!dataFolder?.handle || !profileOrId) return;
-    const profileId = typeof profileOrId === 'string' ? profileOrId : profileOrId.id;
-    if (!profileId) return;
-    try {
-      const profiles = await listSeasonProfiles(dataFolder.handle);
-      const profile = profiles.find((item) => item.id === profileId);
-      if (!profile) return;
-      handleAnalyzePiece(profile);
-    } catch (error) {
-      console.error('Could not resolve the selected season piece for analysis:', error);
+    if (!dataFolder?.handle) throw new Error('Connect a data folder before running analysis.');
+    const profileId = typeof profileOrId === 'string' ? profileOrId : profileOrId?.id;
+    if (!profileId) throw new Error('Select an active season piece before running analysis.');
+    const profiles = await listSeasonProfiles(dataFolder.handle);
+    const profile = profiles.find((item) => item.id === profileId);
+    if (!profile) throw new Error('The selected season piece could not be found in saved season data.');
+    if (profile.activePlayer === false || String(profile.status || 'active').toLowerCase() !== 'active') {
+      throw new Error('The selected season piece is not active. Return it to Active in Season Manager before running analysis.');
     }
-  }, [dataFolder, handleAnalyzePiece]);
+    // Analysis-only requests must not clear Dashboard records or advance the
+    // piece's scheduled week. Start the same AI scan pipeline directly.
+    setAutoPlayLock(false);
+    setScanRequest({
+      profileId: profile.id,
+      requestId: 'analysis-only-' + profile.id + '-' + Date.now(),
+      autoPlay: false,
+      mode: 'analysis-only',
+    });
+    setActive('AI Predictions');
+  }, [dataFolder]);
 
   const handleWorkspaceNavigation = useCallback(async (label) => {
     setActive(label);
