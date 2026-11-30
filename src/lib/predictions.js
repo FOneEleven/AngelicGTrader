@@ -229,6 +229,30 @@ export function computePredictions(markets, opts = {}) {
     cliffCount: cliffRows.length,
     midCount: midRows.length,
     diagnostics,
+    ladderReport: [...omittedByLadder.values()].map((group) => {
+      const key = group.key;
+      const included = [...cliffRows, ...midRows].find((item) => item.key === key);
+      const failed = diagnostics.find((item) => item.key === key);
+      const allEntries = [...group.eligible, ...group.omitted];
+      const occurrenceTime = allEntries.find((item) => item.occurrenceTime)?.occurrenceTime || '';
+      const lines = allEntries.map((item) => item.line).filter((line) => line != null).sort((a, b) => a - b);
+      const omittedCount = group.omitted.length + (failed ? group.eligible.length : 0);
+      return {
+        key, event: group.event, team: group.team, league: group.league,
+        occurrenceTime, marketCount: allEntries.length,
+        eligibleCount: failed ? 0 : group.eligible.length,
+        omittedCount,
+        lineRange: lines.length ? String(lines[0]) + '–' + String(lines[lines.length - 1]) : 'unparsed',
+        result: included ? 'INCLUDED · ' + included.strategy
+          : failed ? 'NOT INCLUDED · ' + failed.reason
+          : group.eligible.length ? 'NOT INCLUDED · filtered after ladder evaluation'
+          : 'NOT INCLUDED · no eligible rungs',
+      };
+    }).sort((a, b) => {
+      const at = Date.parse(a.occurrenceTime || '') || Infinity;
+      const bt = Date.parse(b.occurrenceTime || '') || Infinity;
+      return at - bt || String(a.event).localeCompare(String(b.event)) || String(a.team).localeCompare(String(b.team));
+    }),
     omittedLadders: [...omittedByLadder.values()].map((group) => {
       const failed = diagnostics.find((item) => item.key === group.key);
       const ladderReason = failed?.reason || '';
