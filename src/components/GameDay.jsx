@@ -47,21 +47,22 @@ function formatLocalEventTime(value) {
 function getPiecePositionValue(trades, marketByTicker = new Map()) {
   const committed = trades.filter(isPendingCommittedTrade);
   const values = committed.map((trade) => {
-    const stored = trade.buyoutPositionValue;
-    if (stored !== null && stored !== undefined && stored !== '' && Number.isFinite(Number(stored)) && Number(stored) >= 0) {
-      return Number(stored);
-    }
     const market = marketByTicker.get(String(trade.ticker || ''));
     const side = String(trade.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
     const bid = Number(side === 'NO' ? market?.noBid : market?.yesBid);
-    if (!Number.isFinite(bid) || bid <= 0) return null;
-    if (trade.paper === true) {
-      const stake = Math.max(0, Number(trade.stake ?? trade.allocation ?? 0));
-      const entryPrice = Number(trade.price ?? (Number(trade.marketProbability) * 100)) / 100;
-      return stake > 0 && entryPrice > 0 ? Math.round((stake / entryPrice) * bid * 100) / 100 : null;
+    if (Number.isFinite(bid) && bid > 0) {
+      if (trade.paper === true) {
+        const stake = Math.max(0, Number(trade.stake ?? trade.allocation ?? 0));
+        const entryPrice = Number(trade.price ?? (Number(trade.marketProbability) * 100)) / 100;
+        if (stake > 0 && entryPrice > 0) return Math.round((stake / entryPrice) * bid * 100) / 100;
+      } else {
+        const contracts = Number(trade.buyoutMaxPayout);
+        if (Number.isFinite(contracts) && contracts > 0) return Math.round(contracts * bid * 100) / 100;
+      }
     }
-    const contracts = Number(trade.buyoutMaxPayout);
-    return Number.isFinite(contracts) && contracts > 0 ? Math.round(contracts * bid * 100) / 100 : null;
+    const stored = trade.buyoutPositionValue;
+    return stored !== null && stored !== undefined && stored !== '' && Number.isFinite(Number(stored)) && Number(stored) >= 0
+      ? Number(stored) : null;
   });
   const valued = values.filter((value) => value !== null);
   return valued.length ? Math.round(valued.reduce((sum, value) => sum + value, 0) * 100) / 100 : null;
