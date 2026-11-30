@@ -288,17 +288,17 @@ export async function deleteSeasonPiece(root, profileId) {
   const metaDir = await root.getDirectoryHandle(META, { create: true });
   const recordsText = await readText(metaDir, 'records.txt');
   if (recordsText) {
-    const lines = recordsText.split('\\n');
+    const lines = recordsText.split('\n');
     const kept = lines.filter((line) => {
       if (!line || line.startsWith('#')) return true;
-      const fields = line.split('\\t');
+      const fields = line.split('\t');
       try {
         return JSON.parse(fields[10] || '{}').seasonPieceId !== profileId;
       } catch {
         return true;
       }
     });
-    if (kept.length !== lines.length) await writeText(metaDir, 'records.txt', kept.join('\\n'));
+    if (kept.length !== lines.length) await writeText(metaDir, 'records.txt', kept.join('\n'));
   }
 
   const playBox = await readPlayBox(root);
@@ -307,7 +307,7 @@ export async function deleteSeasonPiece(root, profileId) {
   );
   if (remainingPlayBox.length !== playBox.length) await writePlayBox(root, remainingPlayBox);
 
-  await writeText(metaDir, SEASON_PROFILES_FILE, JSON.stringify(profiles.filter((item) => item.id !== profileId), null, 2) + '\\n');
+  await writeText(metaDir, SEASON_PROFILES_FILE, JSON.stringify(profiles.filter((item) => item.id !== profileId), null, 2) + '\n');
   try {
     const seasonDir = await root.getDirectoryHandle(SEASON_PREFIX + profile.season, { create: false });
     await seasonDir.removeEntry('season-profile.json');
@@ -361,7 +361,7 @@ export async function readBuyoutMonitorState(root) {
 }
 export async function writeBuyoutMonitorState(root, state) {
   const dir = await root.getDirectoryHandle(META, { create: true });
-  await writeText(dir, 'buyout-monitor.json', JSON.stringify(state || {}, null, 2) + '\\n');
+  await writeText(dir, 'buyout-monitor.json', JSON.stringify(state || {}, null, 2) + '\n');
   return state || {};
 }
 
