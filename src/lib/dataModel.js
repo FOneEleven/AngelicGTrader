@@ -308,8 +308,10 @@ export async function deleteSeasonPiece(root, profileId) {
   if (remainingPlayBox.length !== playBox.length) await writePlayBox(root, remainingPlayBox);
 
   await writeText(metaDir, SEASON_PROFILES_FILE, JSON.stringify(profiles.filter((item) => item.id !== profileId), null, 2) + '\\n');
-  const seasonDir = await root.getDirectoryHandle(SEASON_PREFIX + profile.season, { create: false });
-  try { await seasonDir.removeEntry('season-profile.json'); } catch { /* profile file may already be absent */ }
+  try {
+    const seasonDir = await root.getDirectoryHandle(SEASON_PREFIX + profile.season, { create: false });
+    await seasonDir.removeEntry('season-profile.json');
+  } catch { /* season directory or profile file may already be absent */ }
   await appendActivity(root, 'PIECE_DELETED', profile.name + ' permanently deleted from Season Manager and local piece records');
   return { profile, deletedTrades: trades.length, removedPlayBoxItems: playBox.length - remainingPlayBox.length };
 }
