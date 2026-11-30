@@ -84,6 +84,15 @@ function scoreboardForRecord(item = {}) {
     item.resolutionDetails?.scoreboard || item.finalReview?.scoreboard || null;
 }
 function normalizedTeamName(value) { return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function inferredOpponentFromMatchup(trade = {}) {
+  const parts = String(trade.matchup || trade.event || '').split(/\\s+(?:vs\\.?|at)\\s+/i);
+  if (parts.length !== 2) return '';
+  const team = normalizedTeamName(trade.team);
+  if (!team) return '';
+  if (normalizedTeamName(parts[0]) === team) return parts[1].trim();
+  if (normalizedTeamName(parts[1]) === team) return parts[0].trim();
+  return '';
+}
 function scoreForRecordTeam(scoreboard, team, opponent) {
   const homeNames = [scoreboard?.homeTeam].flat().filter(Boolean).map(normalizedTeamName);
   const awayNames = [scoreboard?.awayTeam].flat().filter(Boolean).map(normalizedTeamName);
@@ -1328,8 +1337,10 @@ export default function App() {
 
         const scoreGames = work.map(({ trade }) => ({
           ticker: trade.ticker, league: trade.league,
-          team: trade.team, opponent: trade.opponent,
-          line: trade.line, side: trade.side, gameTime: trade.gameTime,
+          team: trade.team, opponent: trade.opponent || inferredOpponentFromMatchup(trade),
+          line: trade.line, side: trade.side,
+          gameTime: trade.gameTime || trade.occurrenceTime || trade.eventTime ||
+            trade.resolutionDetails?.scoreboard?.eventStartTime || '';
         }));
         const scoreByTicker = new Map();
         try {
@@ -1408,6 +1419,11 @@ export default function App() {
             scoreTeam: score?.team || trade.team, scoreOpponent: score?.opponent || trade.opponent,
             scoreTeamPoints: score?.teamScore ?? null, scoreOpponentPoints: score?.opponentScore ?? null,
             scoreLine: trade.line, scoreSide: trade.side, scoreComparison: score?.comparison || ('Kalshi settled ' + result),
+            scoreboardStatus: score?.status || (resolutionSource === 'verified-final-score' ? 'FINAL' : trade.scoreboardStatus || null),
+            scoreboard: score?.event || trade.scoreboard || trade.resolutionDetails?.scoreboard || null,
+            resolutionDetails: score?.event
+              ? { ...(trade.resolutionDetails || {}), scoreboard: score.event }
+              : trade.resolutionDetails || null,
             resolvedAt, walletReturnConfirmed: won, walletReturnedAmount: payout, payout,
           });
           if (!resolvedTrade) continue;
