@@ -42,12 +42,12 @@ function confirmedTradeReturnAmount(trade) {
 // whose payout is exactly 100x too large are normalized from their saved stake,
 // entry price, and verified fill count.
 export function confirmedWalletReturns(trades = []) {
-  return trades.reduce((total, trade) => {
+  const total = trades.reduce((sum, trade) => {
     const closed = /^(closed|settled|resolved)$/i.test(String(trade.status || ''));
     const resolved = String(trade.resolutionStatus || '').toLowerCase() === 'resolved';
     const confirmed = trade.walletReturnConfirmed === true && closed && resolved;
-    const amount = confirmed ? confirmedTradeReturnAmount(trade) : 0;
-    return total + amount;
+    return sum + (confirmed ? confirmedTradeReturnAmount(trade) : 0);
   }, 0);
+  return Math.round(total * 100) / 100;
 }
 
