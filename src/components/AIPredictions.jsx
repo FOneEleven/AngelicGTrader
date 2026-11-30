@@ -328,7 +328,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             ticker: line.ticker,
             title: p.team + ' over ' + line.line + (league === 'MLB' ? ' runs' : ' points'),
             league, team: p.team, opponent: stats.opponent?.name || '',
-            line: line.line, yesAsk: line.yesAsk, noAsk: line.noAsk,
+            line: line.line, yesAsk: Number.isFinite(liveYesAsk) ? liveYesAsk : line.yesAsk, noAsk: Number.isFinite(liveNoAsk) ? liveNoAsk : line.noAsk,
             closeTime: p.closeTime || null,
             gameTime: p.occurrenceTime || p.gameTime || null,
           };
@@ -644,10 +644,19 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             : Number.isFinite(storedProbability) && storedProbability >= 0 && storedProbability <= 1
               ? storedProbability
               : null;
+          // Refresh the selected ticker immediately before Final Interrogation so
+          // both contracts are saved from the same live market snapshot.
+          const freshMarkets = await fetchSportsMarkets();
+          const freshMarket = freshMarkets.find((item) => item.ticker === record.ticker) || null;
+          const liveYesAsk = Number(freshMarket?.yesAsk ?? line.yesAsk);
+          const liveNoAsk = Number(freshMarket?.noAsk ?? line.noAsk);
+          const liveSelectedAsk = side === 'NO' ? liveNoAsk : liveYesAsk;
           const storedPrice = Number(record.price);
-          const ask = Number.isFinite(storedPrice) && storedPrice > 0
-            ? storedPrice / 100
-            : askFor(line, side);
+          const ask = Number.isFinite(liveSelectedAsk) && liveSelectedAsk > 0 && liveSelectedAsk < 1
+            ? liveSelectedAsk
+            : Number.isFinite(storedPrice) && storedPrice > 0
+              ? storedPrice / 100
+              : askFor(line, side);
           if (probability == null || probability < 0 || probability > 1 || ask == null || ask <= 0 || ask >= 1) {
             throw new Error('The saved line probability or executable price is invalid. Run the normal ladder analysis first.');
           }
@@ -712,6 +721,12 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             status: 'qualified-' + String(verdict).toLowerCase(),
             modelProbability: probability, marketProbability: ask, edge: probability - ask,
             price: Math.round(ask * 100),
+            yesAsk: Number.isFinite(liveYesAsk) && liveYesAsk > 0 && liveYesAsk < 1 ? liveYesAsk : record.yesAsk ?? null,
+            noAsk: Number.isFinite(liveNoAsk) && liveNoAsk > 0 && liveNoAsk < 1 ? liveNoAsk : record.noAsk ?? null,
+            yesBid: Number.isFinite(Number(freshMarket?.yesBid)) ? Number(freshMarket.yesBid) : record.yesBid ?? null,
+            noBid: Number.isFinite(Number(freshMarket?.noBid)) ? Number(freshMarket.noBid) : record.noBid ?? null,
+            quoteUpdatedAt: new Date().toISOString(),
+            payoutMultiple: 1 / ask,
           });
           if (!updated) throw new Error('The review record could not be updated in metadata.');
           const interrogationForLog = review?.interrogation || {};
