@@ -1210,6 +1210,12 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
         price: Math.round(ask * 100), probability: Math.round(probability * 100),
         strategy: seasonProfile?.strategy || p.strategy || null, selectionStrategy: seasonProfile?.selectionStrategy || '', riskPreference: seasonProfile?.riskPreference || 'probability', seasonPieceId: seasonProfile?.id || null, week, ticker: line.ticker, line: line.line, marketProbability: ask,
         modelProbability: probability, edge: probability - ask, modelVersion: analysis.model || 'OpenAI',
+        // A Record action creates a Dashboard ladder entry at the exact selected rung and side.
+        source: 'ai-prediction-record', isQualifiedCandidate: true, ladderLines: p.lines,
+        team: p.team, opponent: stats.opponent?.name || 'opponent', league: leagueFor(p), event: p.event || '',
+        gameTime: p.gameTime || p.occurrenceTime || null, occurrenceTime: p.occurrenceTime || p.gameTime || null,
+        eventTime: p.eventTime || null, closeTime: p.closeTime || null, expectedExpiration: p.closeTime || null,
+        yesAsk: line.yesAsk ?? null, noAsk: line.noAsk ?? null, yesBid: line.yesBid ?? null, noBid: line.noBid ?? null,
         context: { team: stats.team, opponent: stats.opponent, modelInputs: stats.modelInputs, dataQuality: stats.dataQuality, weather: stats.weather || null, schedule: stats.schedule || null },
         reasoning: (ai.reasoning || []).join(' '), stake: 1, paper: true, status: 'open',
       };
