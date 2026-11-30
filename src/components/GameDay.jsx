@@ -49,8 +49,9 @@ function getPiecePositionValue(trades, marketByTicker = new Map()) {
   const values = committed.map((trade) => {
     const market = marketByTicker.get(String(trade.ticker || ''));
     const side = String(trade.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
-    const bid = Number(side === 'NO' ? market?.noBid : market?.yesBid);
-    if (Number.isFinite(bid) && bid > 0) {
+    const rawBid = side === 'NO' ? market?.noBid : market?.yesBid;
+    const bid = rawBid == null || rawBid === '' ? NaN : Number(rawBid);
+    if (Number.isFinite(bid) && bid >= 0 && bid <= 1) {
       if (trade.paper === true) {
         const stake = Math.max(0, Number(trade.stake ?? trade.allocation ?? 0));
         const entryPrice = Number(trade.price ?? (Number(trade.marketProbability) * 100)) / 100;
