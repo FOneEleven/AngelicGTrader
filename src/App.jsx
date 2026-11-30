@@ -75,6 +75,8 @@ function isFinalScoreboardGame(item = {}) {
     item.audit?.scoreboardStatus,
     item.metadata?.scoreboardStatus,
     item.metadata?.scoreboard?.status,
+    item.resolutionDetails?.scoreboard?.status,
+    item.resolutionDetails?.audit?.scoreboardStatus,
     item.finalReview?.scoreboard?.status,
   ];
   return candidates.some((value) => String(value || '').trim().toUpperCase() === 'FINAL');
@@ -179,6 +181,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
             occurrenceTime: trade.occurrenceTime || trade.gameTime || null,
             eventTime: trade.eventTime || null, matchup: trade.matchup || trade.event || '', market: trade.market || '', line: trade.line ?? null,
             status: trade.status || 'Committed', sourceRecordId: trade.sourceRecordId || null,
+            scoreboardStatus: trade.scoreboardStatus || trade.finalInterrogation?.scoreboard?.status || trade.resolutionDetails?.scoreboard?.status || trade.resolutionDetails?.audit?.scoreboardStatus || null,
           })),
         };
       }));
