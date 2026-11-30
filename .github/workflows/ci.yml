@@ -13,6 +13,8 @@ jobs:
         with:
           node-version: 20
           cache: npm
+      - name: Check Azure Functions JavaScript syntax
+        run: find azure-functions -name 'index.js' -print0 | xargs -0 -n1 node --check
       - run: npm ci
       - run: npm test
       - run: npm run build
