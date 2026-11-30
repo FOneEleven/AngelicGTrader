@@ -361,7 +361,7 @@ async function fetchStartingQbContext(event, selectedTeam, opponentTeam) {
       note: item.shortComment || item.longComment || item.comment || '',
       reportedAt: item.date || item.updatedAt || null,
     })),
-  }));
+  })));
   const selectedTeamReport = relevantTeams.find((entry) => {
     const names = [entry.team.displayName, entry.team.shortDisplayName, entry.team.name, entry.team.abbreviation].filter(Boolean);
     return names.some((name) => namesMatch(name, selectedTeam));
