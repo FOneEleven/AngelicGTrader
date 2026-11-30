@@ -625,13 +625,28 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           const records = await readDashboardRecords(root);
           record = records.find((item) => item.id === scanRequest.targetRecordId);
           if (!record) throw new Error('The Dashboard review record could not be found.');
-          const prediction = predictions.find((item) => item.lines?.some((line) => line.ticker === record.ticker));
-          if (!prediction) throw new Error('The selected market is no longer in the active prediction dataset.');
-          const line = prediction.lines.find((item) => item.ticker === record.ticker);
-          const league = leagueFor(prediction);
+          const livePrediction = predictions.find((item) => item.lines?.some((line) => line.ticker === record.ticker));
+          const savedRung = (record.ladderLines || []).find((item) => item.ticker === record.ticker);
+          // A Dashboard record is durable review data. It must remain updateable
+          // even when its market has rolled out of the current AI Predictions feed.
+          const prediction = livePrediction || {
+            key: 'saved-record-' + record.id,
+            event: record.event || record.matchup || '',
+            team: record.team || '',
+            league: record.league || '',
+            occurrenceTime: record.occurrenceTime || record.gameTime || record.eventTime || null,
+            gameTime: record.gameTime || record.occurrenceTime || record.eventTime || null,
+            closeTime: record.closeTime || null,
+            lines: [],
+          };
+          const line = livePrediction?.lines?.find((item) => item.ticker === record.ticker) || savedRung || {
+            ticker: record.ticker, line: record.line ?? record.marketLine,
+            yesAsk: record.yesAsk, noAsk: record.noAsk,
+          };
+          const league = leagueFor(prediction) || String(record.league || '').toUpperCase();
           const gameTime = prediction.occurrenceTime || prediction.gameTime;
-          const opponent = eventOpponent(markets, prediction.event, prediction.team);
-          if (!league || !opponent) throw new Error('Could not identify the selected matchup and opponent.');
+          const opponent = eventOpponent(markets, prediction.event, prediction.team) || record.opponent || '';
+          if (!league || !prediction.team || !opponent) throw new Error('Could not identify the selected matchup and opponent from the saved Dashboard record.');
           const params = { league, team: prediction.team, opponent, season: new Date().getFullYear(), seasonType: '2' };
           const statsKey = teamStatsCacheKey({ ...params, season: league === 'MLB' ? gameTime : params.season });
           let statsEntry = await getCachedTeamStats(root, statsKey, league === 'MLB' ? 60 * 60 * 1000 : undefined);
@@ -644,7 +659,6 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           const stats = statsEntry?.data;
           if (!stats?.team || !stats?.opponent) throw new Error('Current team and opponent statistics are not available for this matchup.');
           const side = String(record.side || 'YES').toUpperCase();
-          const savedRung = (record.ladderLines || []).find((item) => item.ticker === record.ticker);
           const liveRungProbabilityYesRaw = analyses[line.ticker]?.prediction?.probabilityYes ??
             savedRung?.modelAnalysis?.prediction?.probabilityYes ?? savedRung?.modelProbabilityYes;
           const liveRungProbabilityYes = liveRungProbabilityYesRaw == null ? NaN : Number(liveRungProbabilityYesRaw);
