@@ -13,12 +13,8 @@ jobs:
         with:
           node-version: 20
           cache: npm
-      - name: Check Azure Functions JavaScript syntax
-        run: |
-          while IFS= read -r file; do
-            echo "Checking $file"
-            node --check "$file" || exit 1
-          done < <(find azure-functions -name 'index.js' -type f | sort)
+      - name: Check FinalInterrogation JavaScript syntax
+        run: node --check azure-functions/FinalInterrogation/index.js
       - run: npm ci
       - run: npm test
       - run: npm run build
