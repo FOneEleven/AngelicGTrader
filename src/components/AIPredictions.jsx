@@ -124,6 +124,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
   const [markets, setMarkets] = useState([]);
   const [marketsLoaded, setMarketsLoaded] = useState(false);
   const [trades, setTrades] = useState([]);
+  const [dashboardRecordIds, setDashboardRecordIds] = useState([]);
   const [seasonProfile, setSeasonProfile] = useState(null);
   const [seasonProfiles, setSeasonProfiles] = useState([]);
   const [selectedPieceId, setSelectedPieceId] = useState('');
@@ -1196,58 +1197,25 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
     setSliderIdx((old) => { const next = { ...old }; delete next[p.key]; return next; });
   }
   async function recordPrediction(p) {
-    if (!paperMode) { setError('Paper mode must be ON to record predictions.'); return; }
-    if (seasonProfile?.activePlayer === false || seasonProfile?.selectedLines?.some((item) => item?.ticker)) { setError('This season piece already has a selected game or is inactive; remove its existing Play Box selection before placing another bet.'); return; }
     if (!root) { setError('Connect a data folder first.'); return; }
     const line = p.lines[idxFor(p)], side = sideFor(p), analysis = analyses[line?.ticker];
     const probability = probabilityFor(analysis, side), ask = askFor(line, side);
     if (probability == null || ask == null) { setError('OpenAI analysis or executable ask is missing for this line.'); return; }
-    if (leagueFor(p) === 'MLB') {
-      if (!(seasonProfile?.baseballNoStrategy === true || seasonProfile?.selectionStrategy === 'baseball-no')) { setError('Enable Bet NO Strat (Baseball) in this piece to select baseball markets.'); return; }
-      if (side !== 'NO' || analysis?.mlbEligibility?.eligible !== true || probability < 0.90) { setError('Baseball NO strategy requires the original strict MLB eligibility and 90% probability rules.'); return; }
-    }
-    if (leagueFor(p) !== 'MLB') {
-      const payout = ask > 0 ? 1 / ask : 0;
-      // Very high-confidence, executable-price records are classified as
-      // Money-Line Records independently of the piece's selected strategy.
-      const moneylineOverride = probability > 0.95 && payout > 1.10;
-      if (!moneylineOverride) {
-        const confirmedReturns = confirmedWalletReturns(await readSeasonTrades(root, seasonProfile));
-        const currentCondition = activeWorthCondition(seasonProfile, confirmedReturns);
-        const mode = seasonProfile?.strategiesByWorthCondition?.[currentCondition] || (seasonProfile?.selectionStrategy && seasonProfile.selectionStrategy !== 'baseball-no' ? seasonProfile.selectionStrategy : '');
-        const risk = seasonProfile?.riskByWorthCondition?.[currentCondition] || '';
-        if (!mode || !risk) { setError('This piece is not ready for play. Set strategy and risk for its current worth condition.'); return; }
-        const gates = { standard: { probability: 0.76, payout: 1.34 }, value: { probability: 0.70, payout: 1.51 }, highroller: { probability: 0.61, payout: 1.67 } };
-        const gate = { ...(gates[mode] || gates.standard) };
-        if (risk === 'probability') { gate.payout = 1.20; }
-        if (risk === 'value') { gate.probability = Math.max(0.5, gate.probability - 0.06); }
-        if (mode === 'value' && !pieceQuotaFilled) { setError('Value strategy requires this piece to have filled its monetary quota.'); return; }
-        if (mode === 'value') { const stats = statsByKey[p.key]; const knownPPG = Math.min(Number(stats?.team?.pointsPerGame) || Infinity, Number(stats?.team?.recent5PPG) || Number(stats?.team?.pointsPerGame) || Infinity); if (!Number.isFinite(knownPPG) || Number(line.line) > knownPPG * 0.9) { setError("Value strategy requires a line at least 10% below the team's season and recent scoring average."); return; } }
-        if (mode === 'highroller') {
-          const stats = statsByKey[p.key];
-          const teamPPG = Number(stats?.team?.pointsPerGame) || 0;
-          const opponentPA = Number(stats?.opponent?.pointsAllowedPerGame) || 0;
-          const shootoutProfile = leagueFor(p) === 'NFL' ? teamPPG >= 22 && opponentPA >= 22
-            : leagueFor(p) === 'NBA' ? teamPPG >= 110 && opponentPA >= 110 : false;
-          if (!shootoutProfile) { setError('High Roller requires a high-scoring team profile against a weaker defense; this matchup does not meet the statistical screen.'); return; }
-        }
-        const adjustedPayoutFloor = probabilityAdjustedPayoutFloor(gate.payout, probability);
-        if (probability < gate.probability || payout <= adjustedPayoutFloor) { setError(mode + ' strategy thresholds not met: probability ' + Math.round(probability * 100) + '% / payout ' + payout.toFixed(2) + '× (adjusted payout floor ' + adjustedPayoutFloor.toFixed(2) + '×).'); return; }
-      }
-    }
-    if (trades.some((t) => t.ticker === line.ticker && t.side === side)) return;
     setBusy(true); setError('');
     try {
       const stats = statsByKey[p.key] || {}, ai = analysis.prediction || {};
-      const trade = {
-        id: line.ticker + '-' + side + '-' + Date.now(), timestamp: new Date().toISOString(),
+      const stableLadderId = 'ai-ladder-' + String(p.key || p.event || p.team).replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 100);
+      const candidate = {
+        id: stableLadderId, source: 'ai-prediction-record',
+        timestamp: new Date().toISOString(),
         matchup: p.team + ' vs ' + (stats.opponent?.name || 'opponent') + ' · ' + closeDate(p.closeTime),
-        market: p.team + ' over ' + line.line + (leagueFor(p) === 'MLB' ? ' runs' : ' pts'), side,
-        price: Math.round(ask * 100), probability: Math.round(probability * 100),
-        strategy: seasonProfile?.strategy || p.strategy || null, selectionStrategy: seasonProfile?.selectionStrategy || '', riskPreference: seasonProfile?.riskPreference || 'probability', seasonPieceId: seasonProfile?.id || null, week, ticker: line.ticker, line: line.line, marketProbability: ask,
-        modelProbability: probability, edge: probability - ask, modelVersion: analysis.model || 'OpenAI',
-        // A Record action creates a Dashboard ladder entry at the exact selected rung and side.
-        source: 'ai-prediction-record', isQualifiedCandidate: true, marketType: probability > 0.95 && ask > 0 && (1 / ask) > 1.10 ? 'moneyline-record' : 'team-total',
+        market: p.team + ' over ' + line.line + (leagueFor(p) === 'MLB' ? ' runs' : ' pts'),
+        side, ticker: line.ticker, line: line.line, price: Math.round(ask * 100),
+        probability, marketProbability: ask, modelProbability: probability, edge: probability - ask,
+        payoutMultiple: ask > 0 ? 1 / ask : null, isQualifiedCandidate: true,
+        marketType: 'team-total', seasonPieceId: seasonProfile?.id || null,
+        season: seasonProfile?.season ?? season, week,
+        strategy: null, risk: null,
         ladderLines: p.lines.map((rung) => {
           const rungAnalysis = analyses[rung.ticker];
           const rungProbabilityYes = rungAnalysis?.prediction?.probabilityYes;
@@ -1257,13 +1225,14 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
         gameTime: p.gameTime || p.occurrenceTime || null, occurrenceTime: p.occurrenceTime || p.gameTime || null,
         eventTime: p.eventTime || null, closeTime: p.closeTime || null, expectedExpiration: p.closeTime || null,
         yesAsk: line.yesAsk ?? null, noAsk: line.noAsk ?? null, yesBid: line.yesBid ?? null, noBid: line.noBid ?? null,
-        context: { team: stats.team, opponent: stats.opponent, modelInputs: stats.modelInputs, dataQuality: stats.dataQuality, weather: stats.weather || null, schedule: stats.schedule || null },
-        reasoning: (ai.reasoning || []).join(' '), stake: 1, paper: true, status: 'open',
+        finalVerdict: 'REVIEW', finalProbabilityYes: null, finalProbabilityEvaluated: false,
+        baselineAnalysis: { model: analysis.model || 'OpenAI', reasoning: ai.reasoning || [] },
       };
-      await appendTrade(root, season, week, trade);
-      setTrades(await readTrades(root, season, week));
-      onActivity?.('PREDICTION_RECORDED', side + ' ' + trade.market + ' · ' + Math.round(probability * 100) + '% · ' + cents(ask) + ' ask');
-    } catch (e) { setError(e.message || 'Could not record prediction'); }
+      await appendQualifiedCandidate(root, candidate);
+      const saved = await readDashboardRecords(root);
+      setDashboardRecordIds(saved.filter((item) => item.source === 'ai-prediction-record').map((item) => item.id));
+      onActivity?.('PREDICTION_RECORDED', side + ' ' + candidate.market + ' · ' + Math.round(probability * 100) + '% · saved to Dashboard');
+    } catch (e) { setError(e.message || 'Could not record dashboard ladder'); }
     finally { setBusy(false); }
   }
 
@@ -1278,6 +1247,15 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
     } catch (e) { setError(e.message || 'Could not remove record'); }
     finally { setBusy(false); }
   }
+  useEffect(() => {
+    if (!root) { setDashboardRecordIds([]); return; }
+    let cancelled = false;
+    readDashboardRecords(root).then((items) => {
+      if (!cancelled) setDashboardRecordIds(items.filter((item) => item.source === 'ai-prediction-record').map((item) => item.id));
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [root]);
+
   const selectableSeasonProfiles = seasonProfiles.filter((profile) =>
     profile.activePlayer !== false && !profile.selectedLines?.some((line) => line?.ticker)
   );
@@ -1337,7 +1315,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
               const analysis = analyses[chosen?.ticker], baseProbability = probabilityFor(analysis, side), finalReview = finalProbabilities[chosen?.ticker], probability = finalReview ? (side === 'YES' ? finalReview.probabilityYes : 1 - finalReview.probabilityYes) : baseProbability, ask = askFor(chosen, side);
               const edge = probability == null || ask == null ? null : probability - ask;
               const payout = ask > 0 ? 1 / ask : null;
-              const already = trades.some((t) => t.ticker === chosen?.ticker && t.side === side);
+              const dashboardLadderId = 'ai-ladder-' + String(p.key || p.event || p.team).replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 100);\n              const already = dashboardRecordIds.includes(dashboardLadderId);
               const rowError = analysisErrors[p.key];
               return <tr key={p.key}>
                 <td><b>{closesIn(p.occurrenceTime || p.gameTime)}</b><small style={{display:'block',marginTop:2}}>market closes {closeDate(p.closeTime)}</small></td>
@@ -1367,7 +1345,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
                 <td>{edge == null ? '—' : (edge >= 0 ? '+' : '') + Math.round(edge*100) + '¢'}</td>
                 <td><b className="prob">{payout ? payout.toFixed(2) + '×' : '—'}</b></td>
                 <td>{analysis ? <span className="status-pill strat-cliff">Ready</span> : <span className="status-pill">Pending</span>}</td>
-                <td><button className="secondary-btn" disabled={busy || !root || (!already && (!paperMode || seasonProfile?.activePlayer === false || probability == null || ask == null || (leagueFor(p) === 'MLB' && (side !== 'NO' || analysis?.mlbEligibility?.eligible !== true))))} onClick={()=>already ? removePredictionRecord(p, chosen, side) : recordPrediction(p)}>{already ? 'Remove record' : 'Record'}</button><a className="icon-btn" href={'https://kalshi.com/markets/' + (p.event || chosen?.ticker || '').toLowerCase()} target="_blank" rel="noreferrer" title="Open on Kalshi" style={{marginLeft:6}}><ExternalLink size={14}/></a></td>
+                <td><button className="secondary-btn" disabled={busy || !root || probability == null || ask == null} onClick={()=>recordPrediction(p)}>{already ? 'Update Dashboard' : 'Record to Dashboard'}</button><a className="icon-btn" href={'https://kalshi.com/markets/' + (p.event || chosen?.ticker || '').toLowerCase()} target="_blank" rel="noreferrer" title="Open on Kalshi" style={{marginLeft:6}}><ExternalLink size={14}/></a></td>
               </tr>;
             })}</tbody>
           </table></div>
