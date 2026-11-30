@@ -181,9 +181,16 @@ async function resolveGameScore(game) {
     const teamIsAway = teamMatches(event.awayTeam,team);
     if (!teamIsHome && !teamIsAway) return false;
     if (opponent) return (teamIsHome && teamMatches(event.awayTeam,opponent)) || (teamIsAway && teamMatches(event.homeTeam,opponent));
-    // Older paper selections did not persist opponent/gameTime. Restrict fallback
-    // matching to the exact date encoded in the Kalshi event ticker and require one game.
-    return !!tickerDate && event._scoreboardDate === tickerDate;
+    // Kalshi event dates use the market's local calendar date, while ESPN
+    // scoreboard queries may index an evening game under the following UTC date.
+    // Accept either the ticker date or the UTC date of the persisted occurrence time;
+    // still require the selected team and exactly one matching event.
+    const occurrenceDate = Date.parse(game.gameTime || game.eventStartTime || '');
+    const utcGameDate = Number.isFinite(occurrenceDate)
+      ? new Date(occurrenceDate).toISOString().slice(0, 10).replace(/-/g, '')
+      : '';
+    return !!event._scoreboardDate &&
+      (event._scoreboardDate === tickerDate || event._scoreboardDate === utcGameDate);
   });
   if (matches.length !== 1) return { ticker:game.ticker, verified:false, status:'UNKNOWN', error:matches.length ? 'Multiple scoreboard events matched this matchup.' : 'No exact matchup found on the league scoreboard.', matchesFound:matches.length };
   const event = matches[0], teamIsHome = teamMatches(event.homeTeam,team);
