@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { MessageCircle, Send, ChevronDown, CalendarDays, X } from 'lucide-react';
+import { MessageCircle, Send, ChevronDown, CalendarDays, X, Wallet } from 'lucide-react';
 import SeasonToken from './SeasonToken';
 
 const WORTH_CONDITIONS = [
@@ -27,7 +27,7 @@ function getWorthState(profile, currentWorth) {
   return { original, ratio, condition };
 }
 
-export default function SeasonPieceEntry({ profile, earnings = 0, onUpdate, onStartWeek, onAnalyze, onNavigate, busy = false, compact = false, onHide }) {
+export default function SeasonPieceEntry({ profile, earnings = 0, positionValue = null, gameDay = false, onUpdate, onStartWeek, onAnalyze, onNavigate, busy = false, compact = false, onHide }) {
   const [expanded, setExpanded] = useState(false);
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
@@ -78,6 +78,7 @@ export default function SeasonPieceEntry({ profile, earnings = 0, onUpdate, onSt
       <b>{profile.name}</b>
       <span>Season {profile.season} · {profile.paperMode ? 'Paper' : 'Live'} · {profile.status === 'reserve' ? 'Reserve' : profile.status === 'inactive' ? 'Retired' : 'Active'}</span>
       <strong>{money(currentWorth)} current worth</strong>
+      {gameDay && positionValue != null && <div className="season-piece-position-value"><span>LIVE POSITION VALUE</span><b>{money(positionValue)}</b><small>{money(positionValue - worth.original)} vs. original allocation</small></div>}
       <small>Original allocation {money(worth.original)} · {worth.ratio.toFixed(2)}× of starting value</small>
       <small>{profile.pieceType} · {profile.baseName} base · {profile.strategy || 'midpoint'} ladder</small>
       <small>Next scheduled: {profile.nextScheduledWeek || 'week1'}</small>
@@ -88,10 +89,10 @@ export default function SeasonPieceEntry({ profile, earnings = 0, onUpdate, onSt
         <button type="button" className="secondary-btn" disabled={busy || selectionPending} aria-pressed={profile.auto === true} onClick={() => onUpdate?.(profile, { auto: profile.auto !== true, autoAttempts: 0, autoTimeoutUntil: null })}>{profile.auto === true ? 'Auto: ON' : 'Auto: OFF'}</button>
         <button className="secondary-btn" disabled={busy || !ready || selectionPending} onClick={() => onStartWeek?.(profile)}>{inPlayBox ? 'In Play Box' : pendingResolution ? (paperCommitted ? 'Paper match pending' : 'Match pending') : selectedGame ? 'Game selected' : 'Start next week'}</button>
         <button className="secondary-btn" disabled={busy || !ready} onClick={() => onAnalyze?.(profile)}>Run analysis</button>
-        <button className="secondary-btn" onClick={() => onNavigate?.('Game Day')}><CalendarDays size={13}/> Go To Gameday</button>
+        {gameDay ? <button type="button" className="secondary-btn cash-out-button" disabled title="Cash out is not connected yet"><Wallet size={13}/> Cash Out</button> : <button className="secondary-btn" onClick={() => onNavigate?.('Game Day')}><CalendarDays size={13}/> Go To Gameday</button>}
         <button className="secondary-btn piece-expand-button" onClick={() => setExpanded((value) => !value)}><ChevronDown size={13}/> {expanded ? 'Close piece' : 'Open piece'}</button>
       </div>}
-      {(isSelected || isRetired || profile.status === 'reserve') && <div className="season-piece-controls"><button className="secondary-btn" onClick={() => onNavigate?.('Game Day')}><CalendarDays size={13}/> Go To Gameday</button><button className="secondary-btn" onClick={() => setExpanded((value) => !value)}><ChevronDown size={13}/> {expanded ? 'Close piece' : 'Open piece'}</button></div>}
+      {(isSelected || isRetired || profile.status === 'reserve') && <div className="season-piece-controls">{gameDay ? <button type="button" className="secondary-btn cash-out-button" disabled title="Cash out is not connected yet"><Wallet size={13}/> Cash Out</button> : <button className="secondary-btn" onClick={() => onNavigate?.('Game Day')}><CalendarDays size={13}/> Go To Gameday</button>}<button className="secondary-btn" onClick={() => setExpanded((value) => !value)}><ChevronDown size={13}/> {expanded ? 'Close piece' : 'Open piece'}</button></div>}
       {expanded && <div className="season-piece-expanded">
         <div className="season-piece-grid-panel">
           <div className="season-piece-section-title">Strategy Graph</div>
