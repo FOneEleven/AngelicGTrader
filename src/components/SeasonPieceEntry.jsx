@@ -27,7 +27,7 @@ function getWorthState(profile, currentWorth) {
   return { original, ratio, condition };
 }
 
-export default function SeasonPieceEntry({ profile, earnings = 0, positionValue = null, gameDay = false, onUpdate, onStartWeek, onAnalyze, onNavigate, busy = false, compact = false, onHide }) {
+export default function SeasonPieceEntry({ profile, earnings = 0, positionValue = null, maxPayout = null, gameDay = false, onUpdate, onStartWeek, onAnalyze, onNavigate, busy = false, compact = false, onHide }) {
   const [expanded, setExpanded] = useState(false);
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
@@ -78,7 +78,7 @@ export default function SeasonPieceEntry({ profile, earnings = 0, positionValue 
       <b>{profile.name}</b>
       <span>Season {profile.season} · {profile.paperMode ? 'Paper' : 'Live'} · {profile.status === 'reserve' ? 'Reserve' : profile.status === 'inactive' ? 'Retired' : 'Active'}</span>
       <strong>{money(currentWorth)} current worth</strong>
-      {gameDay && positionValue != null && <div className="season-piece-position-value"><span>LIVE POSITION VALUE</span><b>{money(positionValue)}</b><small>{money(positionValue - worth.original)} vs. original allocation</small></div>}
+      {gameDay && positionValue != null && <div className="season-piece-position-value"><span>CURRENT POSITION VALUE</span><b>{money(positionValue)}</b><small>{money(positionValue - worth.original)} vs. original allocation</small>{Number(maxPayout) > 0 && <small>Maximum payout {money(maxPayout)}</small>}</div>}
       <small>Original allocation {money(worth.original)} · {worth.ratio.toFixed(2)}× of starting value</small>
       <small>{profile.pieceType} · {profile.baseName} base · {profile.strategy || 'midpoint'} ladder</small>
       <small>Next scheduled: {profile.nextScheduledWeek || 'week1'}</small>
