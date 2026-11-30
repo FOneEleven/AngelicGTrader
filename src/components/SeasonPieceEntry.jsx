@@ -80,7 +80,6 @@ export default function SeasonPieceEntry({ profile, earnings = 0, positionValue 
       <strong>{money(currentWorth)} current worth</strong>
       {gameDay && hasPosition && <div className="season-piece-position-value"><span>CURRENT POSITION VALUE</span><b>{positionValue == null ? '—' : money(positionValue)}</b>{positionValue == null ? <small>Market quote or contract quantity unavailable</small> : <small>{money(positionValue - worth.original)} vs. original allocation</small>}{Number(maxPayout) > 0 && <small>Maximum payout {money(maxPayout)}</small>}</div>}
       <small>Original allocation {money(worth.original)} · {worth.ratio.toFixed(2)}× of starting value</small>
-      <small>{profile.pieceType} · {profile.baseName} base · {profile.strategy || 'midpoint'} ladder</small>
       <small>Next scheduled: {profile.nextScheduledWeek || 'week1'}</small>
       {isRetired && <small className="season-piece-retired-detail">{profile.inactiveReason || 'This piece has been retired.'}{profile.participatedMatches?.[0] ? ' · Last match: ' + (profile.participatedMatches[0].matchup || profile.participatedMatches[0].market || profile.participatedMatches[0].ticker) + ' · ' + (profile.participatedMatches[0].teamScore ?? '—') + '–' + (profile.participatedMatches[0].opponentScore ?? '—') : ''}</small>}
       {!isSelected && !isRetired && profile.status !== 'reserve' && !ready && <div className="piece-not-ready" role="status">NOT READY FOR PLAY · SET STRATEGY AND RISK FOR {WORTH_CONDITIONS.find((x) => x.id === worth.condition)?.label.toUpperCase()}</div>}
