@@ -9,7 +9,8 @@ const PRIORITY_SERIES = [
   'KXNFLTEAMTOTAL',
   'KXMLBTEAMTOTAL',
   'KXNBATEAMTOTAL',
-  'KXNCAMBT',
+  'KXNCAAFTEAMTOTAL',
+  'KXNCAAMBTOTAL',
   'KXNFLGAME',
   'KXNBAGAME',
   'KXMLBGAME',
@@ -17,37 +18,44 @@ const PRIORITY_SERIES = [
 
 async function fetchSeries(seriesTicker) {
   const marketsByTicker = new Map();
-  const seenCursors = new Set();
-  let cursor = '';
 
-  // Kalshi can have more than 1,000 open contracts in a team-total series.
-  // Fetch every cursor page so a high-volume first page cannot hide the
-  // opposing team's ladder (for example Lakers/Houston or Wizards/Hornets).
-  for (let page = 0; page < 25; page++) {
-    const url = new URL(`${KALSHI_BASE}/markets`);
-    url.searchParams.set('series_ticker', seriesTicker);
-    url.searchParams.set('status', 'open');
-    url.searchParams.set('limit', '1000');
-    if (cursor) url.searchParams.set('cursor', cursor);
+  // Future events are often published as unopened before they become open
+  // for trading. Query both states; Kalshi accepts one status per request.
+  for (const status of ['open', 'unopened']) {
+    const seenCursors = new Set();
+    let cursor = '';
 
-    const res = await fetch(url.toString(), {
-      headers: { Accept: 'application/json' },
-    });
+    // Page through the full series for each status. Keep the cursor guard to
+    // prevent a malformed/repeated cursor from looping indefinitely.
+    for (let page = 0; page < 100; page++) {
+      const url = new URL(`${KALSHI_BASE}/markets`);
+      url.searchParams.set('series_ticker', seriesTicker);
+      url.searchParams.set('status', status);
+      url.searchParams.set('limit', '1000');
+      if (cursor) url.searchParams.set('cursor', cursor);
 
-    if (!res.ok) {
-      if (page === 0) return [];
-      throw new Error(`Kalshi ${seriesTicker} pagination failed with HTTP ${res.status}`);
+      const res = await fetch(url.toString(), {
+        headers: { Accept: 'application/json' },
+      });
+
+      if (!res.ok) {
+        if (page === 0) {
+          if (status === 'unopened') break;
+          return [...marketsByTicker.values()];
+        }
+        throw new Error(`Kalshi ${seriesTicker} ${status} pagination failed with HTTP ${res.status}`);
+      }
+
+      const data = await res.json();
+      for (const market of Array.isArray(data.markets) ? data.markets : []) {
+        if (market?.ticker) marketsByTicker.set(market.ticker, market);
+      }
+
+      const nextCursor = String(data.cursor || '').trim();
+      if (!nextCursor || seenCursors.has(nextCursor)) break;
+      seenCursors.add(nextCursor);
+      cursor = nextCursor;
     }
-
-    const data = await res.json();
-    for (const market of Array.isArray(data.markets) ? data.markets : []) {
-      if (market?.ticker) marketsByTicker.set(market.ticker, market);
-    }
-
-    const nextCursor = String(data.cursor || '').trim();
-    if (!nextCursor || seenCursors.has(nextCursor)) break;
-    seenCursors.add(nextCursor);
-    cursor = nextCursor;
   }
 
   return [...marketsByTicker.values()];
@@ -296,8 +304,8 @@ async function getKalshiMarketsHandler(context, req) {
     const normalized = raw.map(({ m, _series }) => {
       const market = normalizeMarket(m);
       const priority = {
-        KXNFLTEAMTOTAL: 0, KXMLBTEAMTOTAL: 1, KXNBATEAMTOTAL: 2, KXNCAMBT: 3,
-        KXNFLGAME: 4, KXNBAGAME: 5, KXMLBGAME: 6,
+        KXNFLTEAMTOTAL: 0, KXMLBTEAMTOTAL: 1, KXNBATEAMTOTAL: 2, KXNCAAFTEAMTOTAL: 3, KXNCAAMBTOTAL: 4,
+        KXNFLGAME: 5, KXNBAGAME: 6, KXMLBGAME: 7,
       };
       market.priority = priority[_series] ?? 99;
       return market;
