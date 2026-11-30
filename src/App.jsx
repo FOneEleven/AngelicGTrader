@@ -312,10 +312,14 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
         const upcoming = pieceEntries.flatMap((entry) => {
           const profile = entry.profile;
           const trades = entry.committedTrades.filter((trade) => !isFinalScoreboardGame(trade)).map((trade) => ({ ...trade, profileName: profile.name }));
-          const selected = (profile.selectedLines || []).filter((line) => line?.ticker && !isFinalScoreboardGame(line)).map((line) => ({ ...line, id: 'selected-' + profile.id + '-' + line.ticker, profileId: profile.id, profileName: profile.name, gameTime: scheduledMatchTime(line), status: line.playBoxStatus === 'committed' ? 'Committed' : 'Selected' }));
+          const committedTickers = new Set(trades.map((trade) => trade.ticker).filter(Boolean));
+          // A committed Play Box trade supersedes its original open/selected
+          // season-piece line. Show one card, with Committed as its state.
+          const selected = (profile.selectedLines || []).filter((line) =>
+            line?.ticker && !committedTickers.has(line.ticker) && !isFinalScoreboardGame(line)
+          ).map((line) => ({ ...line, id: 'selected-' + profile.id + '-' + line.ticker, profileId: profile.id, profileName: profile.name, gameTime: scheduledMatchTime(line), status: 'Open' }));
           return [...trades, ...selected];
         }).map((match) => ({ ...match, gameTime: scheduledMatchTime(match) }))
-          // No arbitrary four-hour horizon: include every future selected or committed match.
           .filter((match) => { const time = Date.parse(match.gameTime || ''); return Number.isFinite(time) && time >= Date.now(); })
           .sort((a, b) => Date.parse(a.gameTime) - Date.parse(b.gameTime));
         setUpcomingMatches(upcoming);
@@ -694,7 +698,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       />)}</div> : <div className="season-pieces-empty">No season pieces yet. Create your first one in Season Manager.</div>}
     </section>
     <section className="panel dashboard-upcoming-matches">
-      <div className="panel-heading"><div><h2>Upcoming matches · {upcomingMatches.length}</h2><p>Upcoming committed and selected season-piece matchups, ordered by start time.</p></div></div>
+      <div className="panel-heading"><div><h2>Upcoming matches · {upcomingMatches.length}</h2><p>One entry per season-piece matchup. Committed replaces its earlier open selection.</p></div></div>
       {upcomingMatches.length ? <div className="dashboard-upcoming-carousel">{upcomingMatches.map((match) => <article className="dashboard-upcoming-card" key={match.id || match.ticker}>
         <small>{match.profileName || 'Season piece'} · {match.status || 'Scheduled'}</small><b>{match.matchup || match.event || match.team || match.market || match.ticker}</b>
         <span>{match.market || match.side || 'Matchup'}{match.line != null ? ' · ' + match.line : ''}</span><time>{new Date(match.gameTime || match.occurrenceTime || match.eventTime).toLocaleString()}</time>
