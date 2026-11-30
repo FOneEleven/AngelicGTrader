@@ -637,6 +637,7 @@ export async function updateTradeRecord(root, tradeId, patch) {
         let metadata = {};
         try { metadata = fields.length > 10 ? JSON.parse(fields.slice(10).join('\t')) : {}; } catch {}
         const next = { ...metadata, ...patch };
+        fields[4] = patch.side ?? fields[4];
         fields[9] = patch.status ?? fields[9];
         fields.splice(10, fields.length - 10, JSON.stringify(next));
         updatedTrade = {
@@ -660,6 +661,7 @@ export async function updateTradeRecord(root, tradeId, patch) {
       if (fields[0] !== tradeId) return line;
       let metadata = {};
       try { metadata = fields.length > 10 ? JSON.parse(fields.slice(10).join('\t')) : {}; } catch {}
+      fields[4] = patch.side ?? fields[4];
       fields[9] = patch.status ?? fields[9];
       fields.splice(10, fields.length - 10, JSON.stringify({ ...metadata, ...patch }));
       return fields.join('\t');
