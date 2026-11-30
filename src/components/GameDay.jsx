@@ -37,6 +37,8 @@ function formatLocalEventTime(value) {
   });
 }
 
+function moneyText(value) { return value == null || !Number.isFinite(Number(value)) ? '—' : String.fromCharCode(36) + Number(value).toFixed(2); }
+
 function getPiecePositionValue(trades, marketByTicker = new Map()) {
   const committed = trades.filter((trade) => isPendingCommittedTrade(trade, marketByTicker));
   if (!committed.length) return null;
