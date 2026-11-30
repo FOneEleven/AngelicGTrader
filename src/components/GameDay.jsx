@@ -9,8 +9,14 @@ const isLoss = (trade) => /^(lost|loss|settled_loss|settled-loss)$/i.test(String
 const isPendingCommittedTrade = (trade) => {
   const status = String(trade.status || '').toLowerCase();
   const resolution = String(trade.resolutionStatus || '').toLowerCase();
+  const scoreboardStatus = String(
+    trade.scoreboardStatus || trade.scoreboard?.status ||
+    trade.resolutionDetails?.scoreboard?.status ||
+    trade.finalInterrogation?.scoreboard?.status || ''
+  ).trim().toUpperCase().replace(/[ -]+/g, '_');
+  const scoreboardFinal = /(^|_)(FINAL|COMPLETED|FULL_TIME|GAME_OVER|STATUS_FINAL)(_|$)/.test(scoreboardStatus);
   const committed = trade.source === 'play-box' || Boolean(trade.orderGroupId) || String(trade.id || '').startsWith('playbox-trade-');
-  return committed &&
+  return committed && !scoreboardFinal &&
     !['unfilled', 'cancelled', 'canceled', 'won', 'lost', 'closed', 'settled'].includes(status) &&
     !['resolved', 'not-applicable'].includes(resolution) &&
     !/^(won|lost)$/i.test(String(trade.outcome || ''));
