@@ -2170,3 +2170,35 @@ tr.row-mid td {
 .season-piece-position-value>b{grid-column:2;grid-row:1 / span 2;font-size:19px;font-variant-numeric:tabular-nums;color:#eaf0f7}
 .season-piece-position-value>small{font-size:11px;color:#9da8b6}
 .cash-out-button{opacity:.58;cursor:not-allowed}
+
+/* Game Day Kalshi portfolio positions overview */
+.kalshi-positions-box{margin:12px 14px 16px;padding:16px;border:1px solid #34485d;border-radius:12px;background:linear-gradient(145deg,rgba(20,34,49,.96),rgba(15,21,30,.98));box-shadow:inset 0 1px 0 rgba(151,194,224,.06)}
+.kalshi-positions-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:13px}
+.kalshi-positions-heading h3{margin:3px 0 4px;color:#eaf2fb;font:700 16px 'Space Grotesk'}
+.kalshi-positions-heading p{margin:0;color:#92a3b7;font-size:10px}
+.kalshi-positions-eyebrow{color:#8ebce0;font-size:8px;font-weight:800;letter-spacing:.16em}
+.kalshi-positions-status{display:grid;gap:4px;text-align:right;white-space:nowrap}
+.kalshi-positions-status small{color:#7f8d9f;font-size:9px}
+.kalshi-positions-connected{color:#73d6a1;font-size:10px;font-weight:800}
+.kalshi-positions-error{color:#ff9b91;font-size:10px;font-weight:800}
+.kalshi-positions-message,.kalshi-positions-empty{padding:12px;border:1px solid #394555;border-radius:8px;background:#141c27;color:#aab8c8;font-size:11px}
+.kalshi-positions-message{border-color:#68423e;color:#f0aaa0}
+.kalshi-positions-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px}
+.kalshi-position-card{min-width:0;padding:12px;border:1px solid #303d4d;border-radius:9px;background:rgba(10,16,24,.7)}
+.kalshi-position-main{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.kalshi-position-main>div{display:grid;gap:4px;min-width:0}
+.kalshi-position-main b{color:#e7edf5;font-size:12px;overflow-wrap:anywhere}
+.kalshi-position-main small{color:#8493a5;font:9px ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}
+.kalshi-position-side{flex:0 0 auto;padding:4px 8px;border-radius:5px;font-size:9px;font-weight:900;letter-spacing:.08em}
+.kalshi-position-side.is-yes{color:#9be0b6;background:rgba(51,143,91,.16);border:1px solid rgba(78,177,119,.35)}
+.kalshi-position-side.is-no{color:#f0b4a7;background:rgba(160,73,61,.16);border:1px solid rgba(199,101,83,.35)}
+.kalshi-position-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 8px;margin:12px 0;padding:10px 0;border-top:1px solid #263343;border-bottom:1px solid #263343}
+.kalshi-position-metrics>div{display:grid;gap:4px;min-width:0}
+.kalshi-position-metrics small,.kalshi-position-links>div>small{color:#718398;font-size:8px;font-weight:800;letter-spacing:.08em}
+.kalshi-position-metrics b{color:#e2eaf3;font-size:12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.kalshi-position-links{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.kalshi-position-links>span{color:#8494a6;font-size:9px;white-space:nowrap}
+.kalshi-position-links>div{display:grid;gap:5px;justify-items:end;text-align:right}
+.kalshi-piece-match{color:#9fd6b3;font-size:9px}
+.kalshi-no-piece-match{color:#d2a47b;font-size:9px}
+@media(max-width:600px){.kalshi-positions-box{margin:10px;padding:12px}.kalshi-positions-heading{flex-direction:column}.kalshi-positions-status{text-align:left}.kalshi-positions-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.kalshi-position-links{flex-direction:column}.kalshi-position-links>div{justify-items:start;text-align:left}}
