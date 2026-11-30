@@ -229,7 +229,7 @@ export function computePredictions(markets, opts = {}) {
     cliffCount: cliffRows.length,
     midCount: midRows.length,
     diagnostics,
-    omittedLadders: [...omittedByLadder.values()].filter((group) => group.omitted.length || group.ladderReason).map((group) => {
+    omittedLadders: [...omittedByLadder.values()].filter((group) => group.omitted.length || diagnostics.some((item) => item.key === group.key)).map((group) => {
       const failed = diagnostics.find((item) => item.key === group.key);
       const selected = [...cliffRows, ...midRows].some((item) => item.key === group.key);
       const ladderReason = failed?.reason || (selected ? '' : '');
