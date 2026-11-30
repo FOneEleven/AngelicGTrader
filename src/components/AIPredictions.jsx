@@ -247,17 +247,26 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
     (async () => {
       let cached = await readCache(root);
       let cachedMarkets = cached.markets || [];
-      const refreshForAnalysis = !!scanRequest?.requestId &&
-        scanRequest.mode !== 'single-line' &&
-        lastSharedMarketRefreshRequestRef.current !== scanRequest.requestId;
-      if (refreshForAnalysis) {
-        if (refreshForAnalysis) lastSharedMarketRefreshRequestRef.current = scanRequest.requestId;
+      // AI Predictions must refresh the shared market feed when the page is
+      // opened, not only after a Run Analysis request. Otherwise it can keep
+      // building ladders from an old cache while new NBA/NFL events are live.
+      // Single-line reassessments intentionally retain their existing market
+      // snapshot so they do not silently switch contract context.
+      const refreshKey = scanRequest?.mode === 'single-line'
+        ? null
+        : (scanRequest?.requestId || 'page:' + String(season) + ':' + String(week));
+      const shouldRefreshMarkets = !!refreshKey &&
+        lastSharedMarketRefreshRequestRef.current !== refreshKey;
+      if (shouldRefreshMarkets) {
+        lastSharedMarketRefreshRequestRef.current = refreshKey;
         try {
           const refreshedMarkets = await fetchSportsMarkets();
           if (refreshedMarkets.length) {
             await appendCacheBatch(root, refreshedMarkets);
             cached = await readCache(root);
             cachedMarkets = cached.markets || [];
+          } else {
+            updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'SHARED MARKET CACHE REFRESH · Kalshi returned zero markets; retaining saved snapshot.' }]);
           }
         } catch (refreshError) {
           updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'SHARED MARKET CACHE REFRESH · ' + (refreshError.message || String(refreshError)) }]);
