@@ -126,6 +126,19 @@ function bucketByExpectedResolution(items, getRecord = (item) => item) {
   })).sort((a, b) => a.sort - b.sort);
 }
 
+function formatElapsedSince(value, now = Date.now()) {
+  const timestamp = Date.parse(value || '');
+  if (!Number.isFinite(timestamp)) return 'Not interrogated yet';
+  const seconds = Math.max(0, Math.floor((now - timestamp) / 1000));
+  if (seconds < 60) return seconds + 's ago';
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return minutes + 'm ' + (seconds % 60) + 's ago';
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours + 'h ' + (minutes % 60) + 'm ago';
+  const days = Math.floor(hours / 24);
+  return days + 'd ' + (hours % 24) + 'h ago';
+}
+
 function groupQualifiedReviewLadders(records) {
   // Each saved recommendation is its own record card. Never merge separate
   // rung checks, even when ticker, matchup, side, or piece are duplicates.
@@ -137,6 +150,7 @@ function groupQualifiedReviewLadders(records) {
 
 function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, paperMode, onNavigate, onActivity, onStartWeek, onAnalyzePiece, onRunSingleLineAnalysis, playBox = [], onAddToPlayBox, onRemoveFromPlayBox, onCommitPlayBox, committingPlayBox, kalshiConnected = false }) {
   const [records, setRecords] = useState([]);
+  const [dashboardClock, setDashboardClock] = useState(Date.now());
   const [recordsExpanded, setRecordsExpanded] = useState(false);
   const [moneyLineRecordsExpanded, setMoneyLineRecordsExpanded] = useState(false);
   const [recordBucketExpanded, setRecordBucketExpanded] = useState({});
@@ -220,6 +234,11 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     })().catch(() => { if (!cancelled) setRecords([]); });
     return () => { cancelled = true; };
   }, [dataFolder, refreshKey]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setDashboardClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => setRecords((old) => old.map((item) => {
@@ -358,7 +377,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       <td>{Number.isFinite(modelProbabilityValue) ? Math.round(modelProbabilityValue * 100) + '%' : '—'}</td>
       <td>{displayRecord.price}¢</td><td>{payout}</td>
       <td><span className="status-pill">{displayRecord.isQualifiedCandidate ? (displayRecord.analysisBlocked ? 'BLOCKED · ANALYSIS STALE' : (displayRecord.finalVerdict || 'OPEN')) : (displayRecord.status || 'open')}</span></td>
-      <td>{verdictReason || 'No summary reason returned by Final Interrogation.'}</td>
+      <td><details className="verdict-reason-disclosure"><summary>Read verdict reason</summary><div className="verdict-reason-scroll">{verdictReason || 'No summary reason returned by Final Interrogation.'}</div></details></td>
       <td><div className="record-place-control">
         <select value={selectedId} onChange={(event) => setSelectedPieceByRecord((old) => ({ ...old, [r.id]: event.target.value }))}>
           <option value="">Select piece</option>
@@ -431,7 +450,11 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
                       <h3 style={{margin:0}}>{first.matchup || first.event || first.market || 'Qualified matchup'}</h3>
                       <p style={{marginTop:4}}>{first.league || String(first.ticker || '').match(/^KX([A-Z]+)TEAMTOTAL-/i)?.[1] || 'Team total'} · {first.season ? 'Season ' + first.season : ''}{first.week ? ' · ' + first.week : ''}{sourcePiece ? ' · ' + sourcePiece.name : ''} · {ladder.lines.length} qualified rungs</p>
                     </div>
-                    <span className="status-pill">Qualified review ladder</span>
+                    <div className="qualified-ladder-controls">
+                      <small className="qualified-ladder-elapsed" title={first.finalInterrogatedAt || 'No Final Interrogation timestamp saved'}>Last Final Interrogation · {formatElapsedSince(first.singleLineAnalyzedAt || first.finalInterrogatedAt, dashboardClock)}</small>
+                      <button className="secondary-btn qualified-ladder-update" disabled={!first.isQualifiedCandidate || !(sourcePiece || seasonProfiles.find((piece) => piece.activePlayer !== false))} onClick={() => onRunSingleLineAnalysis?.(sourcePiece || seasonProfiles.find((piece) => piece.activePlayer !== false), first)}><RefreshCw size={13}/> Update</button>
+                      <span className="status-pill">Qualified review ladder</span>
+                    </div>
                   </div>
                   <div className="table-wrap"><table>
                     <thead><tr><th>LINE</th><th>SIDE</th><th>MODEL / FINAL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>VERDICT</th><th>VERDICT REASON</th><th>PLACE BET</th><th>ACTION</th></tr></thead>
