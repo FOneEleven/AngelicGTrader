@@ -65,6 +65,21 @@ function hasCommittedSeasonPiece(profile, trades = []) {
   );
 }
 
+
+function isFinalScoreboardGame(item = {}) {
+  const candidates = [
+    item.scoreboardStatus, item.scoreboard?.status,
+    item.finalInterrogation?.scoreboard?.status,
+    item.finalInterrogation?.audit?.scoreboardStatus,
+    item.interrogation?.scoreboard?.status,
+    item.audit?.scoreboardStatus,
+    item.metadata?.scoreboardStatus,
+    item.metadata?.scoreboard?.status,
+    item.finalReview?.scoreboard?.status,
+  ];
+  return candidates.some((value) => String(value || '').trim().toUpperCase() === 'FINAL');
+}
+
 function expectedResolutionBucket(record = {}) {
   const value = record.expectedExpiration || record.latestExpiration || record.closeTime || '';
   const ms = Date.parse(value);
@@ -175,15 +190,15 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
         setCommittedLines(pieceEntries.flatMap((entry) => entry.committedTrades));
         const upcoming = pieceEntries.flatMap((entry) => {
           const profile = entry.profile;
-          const trades = entry.committedTrades.map((trade) => ({ ...trade, profileName: profile.name }));
-          const selected = (profile.selectedLines || []).filter((line) => line?.ticker).map((line) => ({ ...line, id: 'selected-' + profile.id + '-' + line.ticker, profileId: profile.id, profileName: profile.name, gameTime: line.gameTime || line.occurrenceTime || line.eventTime || null, status: line.playBoxStatus === 'committed' ? 'Committed' : 'Selected' }));
+          const trades = entry.committedTrades.filter((trade) => !isFinalScoreboardGame(trade)).map((trade) => ({ ...trade, profileName: profile.name }));
+          const selected = (profile.selectedLines || []).filter((line) => line?.ticker && !isFinalScoreboardGame(line)).map((line) => ({ ...line, id: 'selected-' + profile.id + '-' + line.ticker, profileId: profile.id, profileName: profile.name, gameTime: line.gameTime || line.occurrenceTime || line.eventTime || null, status: line.playBoxStatus === 'committed' ? 'Committed' : 'Selected' }));
           return [...trades, ...selected];
         }).filter((match) => { const time = Date.parse(match.gameTime || match.occurrenceTime || match.eventTime || ''); return Number.isFinite(time) && time >= Date.now(); })
           .sort((a, b) => Date.parse(a.gameTime || a.occurrenceTime || a.eventTime) - Date.parse(b.gameTime || b.occurrenceTime || b.eventTime));
         setUpcomingMatches(upcoming);
       }
       if (!cancelled) {
-        setRecords(all.filter((item) => !['dashboard-record', 'play-box'].includes(item.source)).map((item) => {
+        setRecords(all.filter((item) => !['dashboard-record', 'play-box'].includes(item.source) && !isFinalScoreboardGame(item)).map((item) => {
           const analyzedAt = Date.parse(item.singleLineAnalyzedAt || item.finalInterrogatedAt || item.timestamp || '');
           const stale = item.isQualifiedCandidate === true && (!Number.isFinite(analyzedAt) || Date.now() - analyzedAt >= 2 * 60 * 60 * 1000);
           return { ...item, analysisBlocked: stale };
