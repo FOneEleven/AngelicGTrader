@@ -386,6 +386,85 @@ async function fetchStartingQbContext(event, selectedTeam, opponentTeam) {
   };
 }
 
+
+function injuryStatusClass(value) {
+  const status = String(value || '').toLowerCase();
+  if (/out|inactive|injured reserve|\bir\b|season.?ending/.test(status)) return 'OUT';
+  if (/doubtful/.test(status)) return 'DOUBTFUL';
+  if (/questionable|game.?time decision|gtd/.test(status)) return 'QUESTIONABLE';
+  if (/probable/.test(status)) return 'PROBABLE';
+  return 'UNKNOWN';
+}
+
+function injuryFantasyPoints(item) {
+  const values = [
+    item?.fantasy?.projectedPoints, item?.fantasy?.points,
+    item?.fantasy?.seasonAverage, item?.athlete?.fantasy?.projectedPoints,
+    item?.athlete?.fantasy?.points,
+  ];
+  for (const value of values) {
+    const n = Number(value);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return null;
+}
+
+function injuryImpactForPlayer(item) {
+  const status = injuryStatusClass(item.status);
+  const base = { OUT: 2.25, DOUBTFUL: 1.5, QUESTIONABLE: 0.9, PROBABLE: 0.25, UNKNOWN: 0 }[status];
+  const fantasyPoints = item.fantasyPoints;
+  const multiplier = fantasyPoints >= 35 ? 1.5 : fantasyPoints >= 25 ? 1.3 : fantasyPoints >= 18 ? 1.15 : 1;
+  return { statusClass: status, fantasyPoints, impactPoints: Math.round(base * multiplier * 100) / 100, impactTier: multiplier > 1 ? 'high-fantasy-impact' : 'unverified-role' };
+}
+
+async function fetchNbaInjuryContext(event, selectedTeam, opponentTeam) {
+  const injuriesUrl = new URL(ESPN_BASE + '/basketball/nba/injuries');
+  const result = await Promise.allSettled([fetchJson(injuriesUrl.toString(), 12000)]);
+  const feed = result[0].status === 'fulfilled' ? result[0].value : null;
+  const groups = Array.isArray(feed?.injuries) ? feed.injuries : Array.isArray(feed?.teams) ? feed.teams : [];
+  const eventNames = [selectedTeam, opponentTeam, ...(event.homeTeam || []), ...(event.awayTeam || [])].filter(Boolean);
+  const relevantTeams = groups.filter((group) => {
+    const t = group.team || group;
+    const names = [t.displayName, t.shortDisplayName, t.name, t.abbreviation, t.location, t.nickname].filter(Boolean);
+    return names.some((name) => eventNames.some((eventName) => namesMatch(name, eventName)));
+  }).map((group) => {
+    const t = group.team || group;
+    const players = (Array.isArray(group.injuries) ? group.injuries : Array.isArray(group.items) ? group.items : []).map((item) => {
+      const player = {
+        player: item.athlete?.displayName || item.athlete?.fullName || item.athlete?.shortName || item.player?.displayName || item.player?.name || 'Unknown player',
+        athleteId: item.athlete?.id || item.player?.id || null,
+        position: item.athlete?.position?.abbreviation || item.athlete?.position?.displayName || item.position || '',
+        status: item.status?.name || item.status?.description || item.status || item.fantasy?.status || item.type?.description || 'Unspecified',
+        injury: item.type?.description || item.type?.name || item.details || item.detail || '',
+        note: item.shortComment || item.longComment || item.comment || '',
+        reportedAt: item.date || item.updatedAt || null,
+        fantasyPoints: injuryFantasyPoints(item),
+        fantasyStatus: item.fantasy?.status || null,
+      };
+      return { ...player, ...injuryImpactForPlayer(player) };
+    });
+    const weightedImpactPoints = Math.min(12, players.reduce((sum, player) => sum + player.impactPoints, 0));
+    return {
+      team: t.displayName || t.shortDisplayName || t.name || t.abbreviation || 'Unknown team',
+      players,
+      listedPlayerCount: players.length,
+      unavailableCount: players.filter((p) => ['OUT', 'DOUBTFUL', 'QUESTIONABLE'].includes(p.statusClass)).length,
+      confirmedOutCount: players.filter((p) => p.statusClass === 'OUT').length,
+      weightedImpactPoints: Math.round(weightedImpactPoints * 100) / 100,
+    };
+  });
+  const findTeam = (name) => relevantTeams.find((entry) => namesMatch(entry.team, name)) || null;
+  return {
+    available: !!feed,
+    source: 'ESPN NBA league injury report',
+    reportedAt: feed?.timestamp || feed?.asOf || null,
+    selectedTeam: findTeam(selectedTeam),
+    opponentTeam: findTeam(opponentTeam),
+    relevantTeams,
+    error: result[0].status === 'rejected' ? (result[0].reason?.message || String(result[0].reason)) : null,
+  };
+}
+
 function eligibilityResult(verdict, reason, market, scoreboard) {
   const event = scoreboard?.event || {};
   return {
@@ -512,6 +591,7 @@ async function finalInterrogate(body) {
     ? { available: false, reason: 'Event is live or this is a payout-triggered monitor review; pregame weather adjustment not applied.', penaltyPoints: 0 }
     : await fetchGameWeather(league, liveEvent).catch(e => ({available:false,reason:e.message||String(e),penaltyPoints:0}));
   const startingQbContext = league === 'NFL' ? await fetchStartingQbContext(liveEvent, team, opponent) : null;
+  const nbaInjuryContext = league === 'NBA' ? await fetchNbaInjuryContext(liveEvent, team, opponent) : null;
 
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error('OPENAI_API_KEY is not configured');
@@ -545,6 +625,7 @@ async function finalInterrogate(body) {
       kalshiOccurrenceTimeHint: eventStartHint,
       weather,
       startingQbContext,
+      nbaInjuryContext,
       kalshiMarketCloseTime: market.closeTime || null,
       expectedExpiration: market.expectedExpiration || null,
       marketStatus: market.marketStatus || market.status || 'not supplied',
@@ -637,6 +718,7 @@ MATCHUP AND VERDICT:
 - For all other requests, set slowPaceExplanation to "Not assessed".
 - Do not invent player projections, injuries, standings, or rotation news.
 - Evaluate startingQbAvailable from the ESPN summary AND league-wide injury report. Return false if the team's established starting QB is listed Out, Injured Reserve, or inactive; true if confirmed available; null if the starting QB cannot be identified or his status is unverified. Explicitly cite the player's name, position, status, and injury from the structured report in startingQbRationale. If an injured starter is replaced by a backup, evaluate scoring expectations using the backup's actual role and experience.
+- NBA INJURY AND AVAILABILITY REVIEW: Use contest.nbaInjuryContext as the structured ESPN league injury report. Explicitly list every reported player for both teams with status, injury, and any supplied fantasy projection. Distinguish OUT, DOUBTFUL, QUESTIONABLE, PROBABLE, and unknown; do not treat an unverified player as available. Assess role and fantasy impact only when supported by supplied fantasy/statistical evidence; do not invent star status. Multiple unavailable rotation players and high-fantasy-impact players must materially lower the affected team's outlook. For a team-total contract, injuries to the selected team's own offense directly reduce its YES scoring probability; for a game-winner moneyline, weigh injuries on both teams. The deterministic availability adjustment is applied after your base probability, so do NOT pre-apply the numeric weighted injury adjustment in baseProbabilityYes. Explain the full rotation impact in offensiveAvailability, opposingOffenseAvailability, risks, and reasoning. If the injury feed is unavailable, explicitly disclose that limitation and do not assume a healthy roster.
 - MATCHUP NOTES MUST SUPPORT BOTH SIDES because one matchup review is shared across every YES/NO contract in the ladder cache. Populate BOTH perspectives in every response: defensiveAssessment and defensiveInjuries for the opposing defense, plus offensiveAvailability for the selected team's offense; AND opposingOffenseAssessment, opposingOffenseInjuries, and opposingOffenseAvailability for the opponent's offense. Prediction History will display the relevant perspective for the contract side: YES shows the defensive review; NO shows the opposing-offense review. Never substitute a defense review for the NO-side opposing-offense review. Use only supplied team/opponent statistics, ESPN game-summary evidence, and the structured league-wide ESPN injury report; if a fact is not verified by those sources, say so and leave injury arrays empty. Never infer an injury or availability status.
 - Explicitly account for structured weather data only in NFL. NBA weather must have no effect on motivation or probability. In NFL, inclement weather is defensive-friendly: it increases NO probability and decreases YES probability by the same percentage points. Unavailable weather is unknown, not clear weather.
 - KEEP when the matchup is acceptable, motivation/rotation is credible, fantasy upside is acceptable, grade is A or B, and no material missing fact undermines the decision. Opponent percentile is not a KEEP requirement.
@@ -703,7 +785,23 @@ MATCHUP AND VERDICT:
   const weatherPenalty = league === 'NFL' ? (Number(weather?.penaltyPoints) || 0) : 0;
   const expectedMotivationAdjustment = percentileAdjustment - weatherPenalty - quarterbackPenalty;
   result.motivationAdjustmentPoints = expectedMotivationAdjustment;
-  result.probabilityYes = Math.max(0, Math.min(1, historicalAdjustedProbabilityYes + expectedMotivationAdjustment / 100));
+  const nbaSelectedInjuryImpact = league === 'NBA' ? Number(nbaInjuryContext?.selectedTeam?.weightedImpactPoints || 0) : 0;
+  const nbaOpponentInjuryImpact = league === 'NBA' ? Number(nbaInjuryContext?.opponentTeam?.weightedImpactPoints || 0) : 0;
+  const isMoneylineContract = /moneyline/i.test(String(input.contract.marketType || ''));
+  // Injury adjustment is deterministic and auditable. For team totals, only
+  // the selected team's own availability reduces its YES scoring probability.
+  // For moneylines, opponent absences help and selected-team absences hurt.
+  const nbaInjuryAdjustmentPoints = league !== 'NBA' || !nbaInjuryContext?.available ? 0
+    : Math.max(-12, Math.min(12, isMoneylineContract
+      ? nbaOpponentInjuryImpact - nbaSelectedInjuryImpact
+      : -nbaSelectedInjuryImpact));
+  const preInjuryProbabilityYes = Math.max(0, Math.min(1, historicalAdjustedProbabilityYes + expectedMotivationAdjustment / 100));
+  result.injuryAvailabilityAssessment = league === 'NBA'
+    ? 'Selected team: ' + (nbaInjuryContext?.selectedTeam?.listedPlayerCount ?? 'unknown') + ' listed; ' + (nbaInjuryContext?.selectedTeam?.confirmedOutCount ?? 'unknown') + ' confirmed OUT; weighted impact ' + nbaSelectedInjuryImpact.toFixed(2) + ' pp. Opponent: ' + (nbaInjuryContext?.opponentTeam?.listedPlayerCount ?? 'unknown') + ' listed; ' + (nbaInjuryContext?.opponentTeam?.confirmedOutCount ?? 'unknown') + ' confirmed OUT; weighted impact ' + nbaOpponentInjuryImpact.toFixed(2) + ' pp. Adjustment=' + (nbaInjuryAdjustmentPoints > 0 ? '+' : '') + nbaInjuryAdjustmentPoints.toFixed(2) + ' pp.'
+    : 'NBA injury adjustment not applicable.';
+  result.nbaInjuryAdjustmentPoints = nbaInjuryAdjustmentPoints;
+  result.preInjuryProbabilityYes = preInjuryProbabilityYes;
+  result.probabilityYes = Math.max(0, Math.min(1, preInjuryProbabilityYes + nbaInjuryAdjustmentPoints / 100));
   const percentileSummary = 'Selected team=' + (teamRank == null ? 'unknown' : teamRank) + 'th percentile; opponent=' + (opponentRank == null ? 'unknown' : opponentRank) + 'th percentile.';
   const weatherSummary = weather?.available ? (weather.indoor ? ' Indoor venue; no weather penalty.' : ' Gusts=' + (weather.windGustMph ?? 'unknown') + ' mph; heavy rain=' + !!weather.heavyRain + '; freezing=' + !!weather.freezing + '; ice=' + !!weather.ice + ' (−' + weatherPenalty + ' pp).') : ' Weather unavailable (' + (weather?.reason || 'no forecast') + '); no weather deduction applied.';
   const qbSummary = quarterbackPenalty ? ' Starting QB unavailable (−12 pp): ' + (result.startingQbRationale || 'ESPN summary evidence') + '.' : result.startingQbAvailable === true ? ' Starting QB confirmed available.' : ' Starting QB availability unverified; no QB deduction applied.';
@@ -759,6 +857,7 @@ MATCHUP AND VERDICT:
       currentPayoutMultiple: Number.isFinite(currentPayout) ? currentPayout : null,
       teamPercentileMotivationBands: { top22Threshold: 78, bottom64Threshold: 64 },
       weather, weatherPenaltyPoints: weatherPenalty,
+      nbaInjuryContext, nbaInjuryAdjustmentPoints, nbaSelectedInjuryImpact, nbaOpponentInjuryImpact,
       startingQbAvailable: result.startingQbAvailable, startingQbRationale: result.startingQbRationale, startingQbContextSource: startingQbContext?.source || null, selectedTeamQuarterbacksOut: startingQbContext?.leagueInjuryReport?.selectedTeamQuarterbacksOut || [], relevantInjuryTeams: startingQbContext?.leagueInjuryReport?.relevantTeams || [], injuryReportAvailable: startingQbContext?.leagueInjuryReport?.available === true, injuryReportError: startingQbContext?.leagueInjuryReport?.error || null,
       startingQbPenaltyPoints: quarterbackPenalty, percentileAdjustmentPoints: percentileAdjustment,
       teamPercentile: result.teamPercentile,
