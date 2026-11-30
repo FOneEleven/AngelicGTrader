@@ -1236,9 +1236,9 @@ export default function App() {
           const paperPositionValue = positionStake > 0 && entryPrice > 0
             ? Math.round(positionStake * (buyoutQuote / entryPrice) * 100) / 100
             : positionStake > 0 ? Math.round(positionStake * payoutMultiple * 100) / 100 : null;
-          const positionValue = walletPositionValue ?? paperPositionValue;
+          const positionValue = walletPositionValue ?? (trade.paper === true ? paperPositionValue : null);
           const maxPayout = walletMatched ? Math.round(Math.abs(walletContracts) * 100) / 100
-            : (entryPrice > 0 ? Math.round((positionStake / entryPrice) * 100) / 100 : null);
+            : (trade.paper === true && entryPrice > 0 ? Math.round((positionStake / entryPrice) * 100) / 100 : null);
           const positionCostBasis = walletMatched ? walletExposure : positionStake;
           const walletFees = walletMatched ? Math.max(0, Number(walletPosition.fees_paid_dollars ?? 0)) : 0;
           const updatedMetadata = {
