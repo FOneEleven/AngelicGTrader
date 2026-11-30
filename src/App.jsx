@@ -15,7 +15,7 @@ import SystemLogs from './components/SystemLogs';
 import GameDay from './components/GameDay';
 import PredictionHistory from './components/PredictionHistory';
 import SeasonPieceEntry from './components/SeasonPieceEntry';
-import { readSettings, writeSettings, readDashboardRecords, deleteTrade, listSeasonProfiles, updateSeasonProfile, advanceSeasonWeek, readSeasonTrades, appendTrade, clearDashboardRecords, readPlayBox, writePlayBox, updateTradeRecord, updateQualifiedCandidate, archiveInactivePiece, confirmedWalletReturns, reserveSeasonPiece, readNotifications, markNotificationChecked, addNotification, readBuyoutMonitorState, writeBuyoutMonitorState } from './lib/dataModel';
+import { readSettings, writeSettings, readDashboardRecords, readAllRecords, deleteTrade, listSeasonProfiles, updateSeasonProfile, advanceSeasonWeek, readSeasonTrades, appendTrade, clearDashboardRecords, readPlayBox, writePlayBox, updateTradeRecord, updateQualifiedCandidate, archiveInactivePiece, confirmedWalletReturns, reserveSeasonPiece, readNotifications, markNotificationChecked, addNotification, readBuyoutMonitorState, writeBuyoutMonitorState } from './lib/dataModel';
 import { readCache, isCacheFresh, appendCacheBatch } from './lib/marketCache';
 import { calculateTradeSettlementReturn } from './lib/settlement.js';
 import { fetchSportsMarkets, submitKalshiOrders, fetchGameScoreResolutions, fetchMarketResolutions, fetchKalshiOrderStatuses } from './lib/kalshi';
@@ -78,6 +78,20 @@ function hasCommittedSeasonPiece(profile, trades = []) {
 }
 
 
+function scoreboardForRecord(item = {}) {
+  return item.finalInterrogation?.scoreboard || item.finalInterrogation?.interrogation?.scoreboard || item.scoreboard || item.resolutionDetails?.scoreboard || item.finalReview?.scoreboard || null;
+}
+function normalizedTeamName(value) { return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function scoreForRecordTeam(scoreboard, team, opponent) {
+  const homeNames = [scoreboard?.homeTeam].flat().filter(Boolean).map(normalizedTeamName);
+  const awayNames = [scoreboard?.awayTeam].flat().filter(Boolean).map(normalizedTeamName);
+  const matches = (names, target) => { const key = normalizedTeamName(target); return !!key && names.some((name) => name === key || name.includes(key) || key.includes(name)); };
+  if (matches(homeNames, team)) return Number(scoreboard?.homeScore);
+  if (matches(awayNames, team)) return Number(scoreboard?.awayScore);
+  if (matches(homeNames, opponent)) return Number(scoreboard?.awayScore);
+  if (matches(awayNames, opponent)) return Number(scoreboard?.homeScore);
+  return NaN;
+}
 function isFinalScoreboardGame(item = {}) {
   const candidates = [
     item.scoreboardStatus, item.scoreboard?.status,
@@ -91,7 +105,7 @@ function isFinalScoreboardGame(item = {}) {
     item.resolutionDetails?.audit?.scoreboardStatus,
     item.finalReview?.scoreboard?.status,
   ];
-  return candidates.some((value) => String(value || '').trim().toUpperCase() === 'FINAL');
+  return candidates.some((value) => String(value || '').trim().toUpperCase() === 'FINAL') || String(item.status || '').trim().toLowerCase() === 'final' || String(item.resolutionStatus || '').trim().toLowerCase() === 'resolved';
 }
 
 function expectedResolutionBucket(record = {}) {
@@ -185,6 +199,8 @@ function groupQualifiedReviewLadders(records) {
 
 function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, paperMode, onNavigate, onActivity, onStartWeek, onAnalyzePiece, onRunSingleLineAnalysis, focusRecordId, onFocusRecordHandled, playBox = [], onAddToPlayBox, onRemoveFromPlayBox, onCommitPlayBox, committingPlayBox, kalshiConnected = false }) {
   const [records, setRecords] = useState([]);
+  const [averageModelProbabilityWin, setAverageModelProbabilityWin] = useState(null);
+  const [resolvedWinCount, setResolvedWinCount] = useState(0);
   const [dashboardClock, setDashboardClock] = useState(Date.now());
   const [recordsExpanded, setRecordsExpanded] = useState(false);
   const [moneyLineRecordsExpanded, setMoneyLineRecordsExpanded] = useState(false);
@@ -205,6 +221,10 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     let cancelled = false;
     (async () => {
       const all = await readDashboardRecords(root);
+      const historical = await readAllRecords(root);
+      const winningHistory = historical.filter((record) => String(record.resolvedOutcome || '').toUpperCase() === 'WON' && Number.isFinite(Number(record.initialFinalSideProbability)));
+      setResolvedWinCount(winningHistory.length);
+      setAverageModelProbabilityWin(winningHistory.length ? winningHistory.reduce((sum, record) => sum + Number(record.initialFinalSideProbability), 0) / winningHistory.length : null);
       const profiles = await listSeasonProfiles(root);
       const pieceEntries = await Promise.all(profiles.map(async (profile) => {
         const trades = await readSeasonTrades(root, profile);
@@ -495,7 +515,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       <div className="notice notice-live"><div className="notice-icon live"><ShieldAlert size={19}/></div><div><b>Live mode is active</b><span>Recommendations are treated as real trades. Paper mode is off.</span></div><span className="live-dot live"></span></div>
     )}
     <div className="stats-grid">
-      <StatCard title="Markets discovered" value="—" note="Waiting for market data connection" icon={Radar}/>
+      <StatCard title="Average model probability win %" value={averageModelProbabilityWin == null ? "—" : (averageModelProbabilityWin * 100).toFixed(1) + "%"} note={resolvedWinCount ? "Based on " + resolvedWinCount + " finalized winning lines" : "Awaiting finalized records with evaluated probabilities"} icon={Radar}/>
       <StatCard title="Paper predictions" value="0" note="No predictions recorded yet" icon={BrainCircuit} tone="purple"/>
       <StatCard title="Verified win rate" value="—" note="Requires resolved predictions" icon={Target} tone="green"/>
       <StatCard title="Simulated P/L" value="$0.00" note="No simulated trades yet" icon={ChartNoAxesCombined} tone="blue"/>
@@ -733,6 +753,67 @@ export default function App() {
         // result takes precedence; scoreboard FINAL is the fallback for closed markets
         // whose settlement result has not propagated yet.
         const dashboardRecords = await readDashboardRecords(root);
+        const historicalRecords = await readAllRecords(root);
+        const finalGroups = new Map();
+        for (const record of historicalRecords) {
+          const scoreboard = scoreboardForRecord(record);
+          const scoreboardFinal = String(scoreboard?.status || record.scoreboardStatus || '').toUpperCase() === 'FINAL';
+          const marketStatus = String(marketByTicker.get(record.ticker)?.status || record.status || '').toLowerCase();
+          const marketFinal = ['closed', 'resolved', 'settled', 'final', 'won', 'lost'].includes(marketStatus);
+          if (!scoreboardFinal && !marketFinal) continue;
+          const yesProbability = record.finalProbabilityEvaluated === true && record.finalProbabilityYes != null
+            ? Number(record.finalProbabilityYes)
+            : record.finalInterrogation?.interrogation?.probabilityEvaluated === true
+              ? Number(record.finalInterrogation.interrogation.probabilityYes) : NaN;
+          const sideProbability = Number.isFinite(yesProbability) && yesProbability >= 0 && yesProbability <= 1
+            ? (String(record.side || 'YES').toUpperCase() === 'NO' ? 1 - yesProbability : yesProbability) : NaN;
+          const patch = { status: 'final', scoreboardStatus: scoreboardFinal ? 'FINAL' : (record.scoreboardStatus || null), resolvedAt: record.resolvedAt || new Date().toISOString() };
+          if (Number.isFinite(sideProbability) && record.initialFinalSideProbability == null) {
+            patch.initialFinalSideProbability = sideProbability;
+            patch.initialFinalProbabilityYes = yesProbability;
+            patch.initialProbabilityCapturedAt = record.finalInterrogatedAt || record.timestamp;
+          }
+          await updateQualifiedCandidate(root, record.id, patch).catch(() => {});
+          const score = scoreboardFinal ? scoreForRecordTeam(scoreboard, record.team, record.opponent) : NaN;
+          const opponentScore = scoreboardFinal ? scoreForRecordTeam(scoreboard, record.opponent, record.team) : NaN;
+          if (scoreboardFinal && Number.isFinite(score) && Number.isFinite(opponentScore)) {
+            const marketType = record.marketType === 'moneyline-record' ? 'moneyline-record' : 'team-total';
+            const eventKey = scoreboard?.eventId || record.event || record.matchup || record.ticker;
+            const groupKey = [eventKey, record.seasonPieceId || '', record.team || '', marketType].join('|');
+            const group = finalGroups.get(groupKey) || [];
+            group.push({ ...record, scoreboard, score, opponentScore, initialFinalSideProbability: record.initialFinalSideProbability ?? (Number.isFinite(sideProbability) ? sideProbability : null) });
+            finalGroups.set(groupKey, group);
+          }
+        }
+        for (const group of finalGroups.values()) {
+          const evaluated = group.map((record) => {
+            const side = String(record.side || 'YES').toUpperCase();
+            let won = false;
+            if (record.marketType === 'moneyline-record') {
+              const teamWon = record.score > record.opponentScore;
+              won = side === 'NO' ? record.score < record.opponentScore : teamWon;
+            } else {
+              const line = Number(record.line);
+              if (Number.isFinite(line)) won = side === 'NO' ? record.score <= line : record.score > line;
+            }
+            const line = Number(record.line);
+            return { ...record, won, distance: Number.isFinite(line) ? Math.abs(record.score - line) : Infinity };
+          });
+          const winners = evaluated.filter((record) => record.won && Number.isFinite(Number(record.initialFinalSideProbability)));
+          winners.sort((left, right) => left.distance - right.distance || Number(right.initialFinalSideProbability) - Number(left.initialFinalSideProbability));
+          const closestWinner = winners[0] || null;
+          for (const record of evaluated) await updateQualifiedCandidate(root, record.id, {
+            resolvedOutcome: record.won ? 'WON' : 'LOST',
+            resolvedTeamScore: record.score, resolvedOpponentScore: record.opponentScore,
+            resolvedWinningTicker: closestWinner?.ticker || null,
+            resolvedWinningLine: closestWinner?.line ?? null,
+            resolvedWinningProbability: closestWinner ? Number(closestWinner.initialFinalSideProbability) : null,
+            resolvedWinningSide: closestWinner?.side || null, scoreboardStatus: 'FINAL',
+          }).catch(() => {});
+        }
+        const finalizedWinningRecords = (await readAllRecords(root)).filter((record) => String(record.resolvedOutcome || '').toUpperCase() === 'WON' && Number.isFinite(Number(record.initialFinalSideProbability)));
+        setResolvedWinCount(finalizedWinningRecords.length);
+        setAverageModelProbabilityWin(finalizedWinningRecords.length ? finalizedWinningRecords.reduce((sum, record) => sum + Number(record.initialFinalSideProbability), 0) / finalizedWinningRecords.length : null);
         const underReviewRecords = dashboardRecords.filter((record) => record.isQualifiedCandidate === true && (
           String(record.finalVerdict || '').toUpperCase() === 'REVIEW' ||
           ['review', 'under-review', 'under review', 'qualified-review'].includes(String(record.status || '').toLowerCase())
@@ -1075,7 +1156,7 @@ export default function App() {
           record.isQualifiedCandidate === true &&
           record.marketType === 'moneyline-record' &&
           record.ticker &&
-          !['closed', 'resolved', 'settled', 'final'].includes(String(record.status || '').toLowerCase())
+          !['closed', 'resolved', 'settled', 'final', 'won', 'lost'].includes(String(record.status || '').toLowerCase()) && !isFinalScoreboardGame(record)
         );
         if (!moneyLineRecords.length) return;
         const markets = await fetchSportsMarkets();
