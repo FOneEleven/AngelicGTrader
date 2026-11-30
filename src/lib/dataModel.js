@@ -272,6 +272,48 @@ export async function reserveSeasonPiece(root, profileId, reason = 'manual') {
   return updated;
 }
 
+export async function deleteSeasonPiece(root, profileId) {
+  const profiles = await listSeasonProfiles(root);
+  const profile = profiles.find((item) => item.id === profileId);
+  if (!profile) throw new Error('Season piece not found: ' + profileId);
+
+  // Remove only records explicitly owned by this piece. Grouped Play Box
+  // orders may have contributors from other pieces, so never delete by ticker
+  // or order group alone.
+  const trades = await readSeasonTrades(root, profile);
+  for (const trade of trades) {
+    await deleteTrade(root, trade.id);
+  }
+
+  const metaDir = await root.getDirectoryHandle(META, { create: true });
+  const recordsText = await readText(metaDir, 'records.txt');
+  if (recordsText) {
+    const lines = recordsText.split('\\n');
+    const kept = lines.filter((line) => {
+      if (!line || line.startsWith('#')) return true;
+      const fields = line.split('\\t');
+      try {
+        return JSON.parse(fields[10] || '{}').seasonPieceId !== profileId;
+      } catch {
+        return true;
+      }
+    });
+    if (kept.length !== lines.length) await writeText(metaDir, 'records.txt', kept.join('\\n'));
+  }
+
+  const playBox = await readPlayBox(root);
+  const remainingPlayBox = playBox.filter((item) =>
+    item?.seasonPieceId !== profileId && item?.profileId !== profileId
+  );
+  if (remainingPlayBox.length !== playBox.length) await writePlayBox(root, remainingPlayBox);
+
+  await writeText(metaDir, SEASON_PROFILES_FILE, JSON.stringify(profiles.filter((item) => item.id !== profileId), null, 2) + '\\n');
+  const seasonDir = await root.getDirectoryHandle(SEASON_PREFIX + profile.season, { create: false });
+  try { await seasonDir.removeEntry('season-profile.json'); } catch { /* profile file may already be absent */ }
+  await appendActivity(root, 'PIECE_DELETED', profile.name + ' permanently deleted from Season Manager and local piece records');
+  return { profile, deletedTrades: trades.length, removedPlayBoxItems: playBox.length - remainingPlayBox.length };
+}
+
 export async function restoreSeasonPiece(root, profileId) {
   const profile = (await listSeasonProfiles(root)).find((item) => item.id === profileId);
   if (!profile) throw new Error('Season piece not found: ' + profileId);
