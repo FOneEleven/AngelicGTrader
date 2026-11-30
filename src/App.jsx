@@ -767,7 +767,7 @@ export default function App() {
           record.isQualifiedCandidate === true &&
           record.marketType === 'moneyline-record' &&
           record.ticker &&
-          !['closed', 'resolved', 'settled', 'final', 'won', 'lost'].includes(String(record.status || '').toLowerCase())
+          !['resolved', 'settled', 'final', 'won', 'lost'].includes(String(record.status || '').toLowerCase())
         );
         const tickers = [...new Set([...work.map(({ trade }) => trade.ticker), ...underReviewRecords.map((record) => record.ticker), ...moneyLineMonitorRecords.map((record) => record.ticker)].filter(Boolean))];
         const marketByTicker = new Map();
@@ -807,7 +807,7 @@ export default function App() {
           const scoreboard = scoreboardByGameKey.get(recordGameKey(record)) || scoreboardForRecord(record);
           const scoreboardFinal = String(scoreboard?.status || record.scoreboardStatus || '').toUpperCase() === 'FINAL';
           const marketStatus = String(marketByTicker.get(record.ticker)?.status || record.status || '').toLowerCase();
-          const marketFinal = ['closed', 'resolved', 'settled', 'final', 'won', 'lost'].includes(marketStatus);
+          const marketFinal = ['resolved', 'settled', 'final', 'won', 'lost'].includes(marketStatus);
           if (!scoreboardFinal && !marketFinal) continue;
           if (record.marketType === 'moneyline-record') finalizedMoneyLineIds.add(record.id);
           const yesProbability = record.finalProbabilityEvaluated === true && record.finalProbabilityYes != null
