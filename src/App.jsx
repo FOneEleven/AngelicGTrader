@@ -1222,7 +1222,7 @@ export default function App() {
           const payoutMultiple = askValid ? 1 / ask : null;
           const key = String(trade.ticker) + '|' + side;
           const previous = buyoutState[key] || {};
-          const effectivePayoutMultiple = effectivePayoutMultiple ?? (Number(previous.effectivePayoutMultiple) || (buyoutQuote > 0 ? 1 / buyoutQuote : 1));
+          const effectivePayoutMultiple = payoutMultiple ?? (Number(previous.payoutMultiple) || (buyoutQuote > 0 ? 1 / buyoutQuote : 1));
           const previousWindowAt = Date.parse(previous.windowStartedAt || '');
           const windowExpired = !Number.isFinite(previousWindowAt) || Date.now() - previousWindowAt >= 2 * 60 * 60 * 1000;
           const windowStartQuote = windowExpired ? (previous.buyoutQuote == null ? buyoutQuote : Number(previous.buyoutQuote)) : Number(previous.windowStartQuote ?? previous.buyoutQuote ?? buyoutQuote);
@@ -1254,7 +1254,7 @@ export default function App() {
             (trade.paper === true || Boolean(trade.orderId));
           const groupStake = Math.max(0, Number(commitmentGroups.get(commitmentKey) || positionStake));
           const allocationRatio = groupStake > 0 ? Math.min(1, positionStake / groupStake) : 1;
-          const walletPositionValue = walletMatched && Number.isFinite(bid) && bid > 0 ? Math.round(Math.abs(walletContracts) * bid * allocationRatio * 100) / 100 : null;
+          const walletPositionValue = walletMatched && Number.isFinite(bid) && bid >= 0 ? Math.round(Math.abs(walletContracts) * bid * allocationRatio * 100) / 100 : null;
           const paperPositionValue = positionStake > 0 && entryPrice > 0
             ? Math.round(positionStake * (buyoutQuote / entryPrice) * 100) / 100
             : positionStake > 0 ? Math.round(positionStake * effectivePayoutMultiple * 100) / 100 : null;
@@ -1278,7 +1278,7 @@ export default function App() {
             slowPaceExplanation: previousSignalFresh ? (previous.lastExplanation || 'Pacing review pending') : '',
             buyoutCheckedAt: new Date().toISOString(),
           };
-          buyoutState[key] = { ...previous, buyoutQuote, effectivePayoutMultiple, arrow, changePoints, windowStartQuote, windowStartedAt: windowExpired ? new Date().toISOString() : previous.windowStartedAt };
+          buyoutState[key] = { ...previous, buyoutQuote, payoutMultiple: effectivePayoutMultiple, arrow, changePoints, windowStartQuote, windowStartedAt: windowExpired ? new Date().toISOString() : previous.windowStartedAt };
           buyoutStateChanged = true;
           if (item.source === 'trade') await updateTradeRecord(root, trade.id, updatedMetadata).catch(() => {});
           else await updateQualifiedCandidate(root, trade.id, updatedMetadata).catch(() => {});
