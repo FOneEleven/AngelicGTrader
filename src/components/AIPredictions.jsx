@@ -636,7 +636,12 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
     // Auto controls only the 60-second retry after a no-selection result.
     const attemptKey = scanRequest.requestId + ':' + autoRetryCount + ':' + predictionDatasetSignature;
     if (handledScanRef.current === attemptKey) return;
-    if (scanRequest.mode !== 'single-line' && !statsResolved) return;
+    // statsResolved can still reflect the previous piece/request during the
+    // first render of a new request. Wait for this exact request's refresh to
+    // finish so analysis-only cannot complete against stale/empty state.
+    const statsRefresh = lastStatsRefreshRef.current;
+    if (scanRequest.mode !== 'single-line' &&
+        (!statsResolved || statsRefresh?.requestId !== scanRequest.requestId || !statsRefresh.completed)) return;
     handledScanRef.current = attemptKey;
     if (autoRetryTimerRef.current) { window.clearTimeout(autoRetryTimerRef.current); autoRetryTimerRef.current = null; }
     setAutoRetryAt(null); setAutoRetrySeconds(0);
