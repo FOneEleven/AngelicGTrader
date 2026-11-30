@@ -486,43 +486,55 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           statsForPrediction.set(p.key, stats);
         }
 
-        // Only analyze the currently selected rung for each prediction row
-        // whose AI state is Pending. Ready rows and unselected rungs are untouched.
+        // Run Analysis checks every rung in every displayed AI Predictions
+        // ladder. A line with a saved model prediction is already Ready; every
+        // other line is Pending and must receive its own AnalyzeMarket request.
         const pendingLineTasks = [];
+        const savedAnalysisCache = await readAnalysisCache(root);
+        const savedAnalysisEntries = Object.entries(savedAnalysisCache).map(([key, entry]) => {
+          try { return [JSON.parse(key), entry]; } catch { return [null, entry]; }
+        });
         for (const p of orderedPredictions) {
           const stats = statsForPrediction.get(p.key);
           if (!stats || !p.lines?.length) continue;
-          const selectedLine = p.lines[idxFor(p)];
-          if (!selectedLine) continue;
           const league = leagueFor(p);
-          const market = {
-            ticker: selectedLine.ticker,
-            title: p.team + ' over ' + selectedLine.line + (league === 'MLB' ? ' runs' : ' points'),
-            league, team: p.team, opponent: stats.opponent?.name || '',
-            line: selectedLine.line, yesAsk: selectedLine.yesAsk, noAsk: selectedLine.noAsk,
-            closeTime: p.closeTime || null,
-            gameTime: p.occurrenceTime || p.gameTime || null,
-          };
-          const cacheKey = analysisKey(market, stats);
-          const exactCached = await getCachedAnalysis(root, cacheKey);
-          const restored = analyses[market.ticker];
-          const cached = exactCached?.data?.prediction ? exactCached : restored?.prediction ? { data: restored } : null;
-          if (cached) {
-            nextAnalyses[market.ticker] = cached.data;
-            continue;
+          for (const line of p.lines) {
+            if (!line?.ticker) continue;
+            const market = {
+              ticker: line.ticker,
+              title: p.team + ' over ' + line.line + (league === 'MLB' ? ' runs' : ' points'),
+              league, team: p.team, opponent: stats.opponent?.name || '',
+              line: line.line, yesAsk: line.yesAsk, noAsk: line.noAsk,
+              closeTime: p.closeTime || null,
+              gameTime: p.occurrenceTime || p.gameTime || null,
+            };
+            const cacheKey = analysisKey(market, stats);
+            const exactCached = await getCachedAnalysis(root, cacheKey);
+            const stableCached = savedAnalysisEntries
+              .filter(([key, entry]) => key && key.ticker === line.ticker &&
+                Number(key.line) === Number(line.line) && entry?.data?.prediction)
+              .sort((a, b) => Date.parse(b[1]?.cachedAt || '') - Date.parse(a[1]?.cachedAt || ''))[0]?.[1];
+            const restored = analyses[line.ticker];
+            const cached = exactCached?.data?.prediction ? exactCached
+              : stableCached?.data?.prediction ? stableCached
+              : restored?.prediction ? { data: restored } : null;
+            if (cached) {
+              nextAnalyses[line.ticker] = cached.data;
+              continue;
+            }
+            pendingLineTasks.push({
+              predictionKey: p.key, league, team: p.team, market, cacheKey,
+              teamStats: { ...stats.team, modelInputs: stats.modelInputs, recentGames: stats.recentGames, dataQuality: stats.dataQuality },
+              opponentStats: stats.opponent,
+              context: league === 'MLB'
+                ? { source: stats.provider, season: stats.season, statisticsFetchedAt: stats.fetchedAt, mlb: { weather: stats.weather, schedule: stats.schedule, modelInputs: stats.modelInputs, dataQuality: stats.dataQuality } }
+                : { source: 'ESPN', season: stats.season, seasonType: stats.seasonType, statisticsFetchedAt: stats.fetchedAt },
+            });
           }
-          pendingLineTasks.push({
-            predictionKey: p.key, league, team: p.team, market, cacheKey,
-            teamStats: { ...stats.team, modelInputs: stats.modelInputs, recentGames: stats.recentGames, dataQuality: stats.dataQuality },
-            opponentStats: stats.opponent,
-            context: league === 'MLB'
-              ? { source: stats.provider, season: stats.season, statisticsFetchedAt: stats.fetchedAt, mlb: { weather: stats.weather, schedule: stats.schedule, modelInputs: stats.modelInputs, dataQuality: stats.dataQuality } }
-              : { source: 'ESPN', season: stats.season, seasonType: stats.seasonType, statisticsFetchedAt: stats.fetchedAt },
-          });
         }
         let completedLines = Object.keys(nextAnalyses).length;
         if (pendingLineTasks.length) {
-          setBatchStatus({ phase: 'analysis-internet', message: 'Analyzing Pending selected lines individually.', batch: 0, total: pendingLineTasks.length, ladders: pendingLineTasks.length, lines: pendingLineTasks.length });
+          setBatchStatus({ phase: 'analysis-internet', message: 'Analyzing every Pending line across all displayed ladders.', batch: 0, total: pendingLineTasks.length, ladders: pendingLineTasks.length, lines: pendingLineTasks.length });
         }
         for (let index = 0; index < pendingLineTasks.length; index += 1) {
           if (cancelled) return;
