@@ -105,6 +105,47 @@ const teamMatches = (names, target) => {
     return candidate && (candidate === wanted || candidate.includes(wanted) || wanted.includes(candidate));
   });
 };
+
+function marketTeamLabel(market = {}) {
+  const label = String(market.subtitle || market.title || '').replace(/^Will\\s+(?:the\\s+)?/i, '').replace(/\\s+score\\s+over\\s+/i, ' over ');
+  return label.match(/^(.+?)\\s+over\\s+[\\d.]+/i)?.[1]?.trim() || '';
+}
+
+async function enrichScheduledOccurrences(markets = []) {
+  const pending = markets.filter((market) =>
+    !market.occurrenceTime && /^KX(NFL|NBA)TEAMTOTAL-/.test(String(market.ticker || ''))
+  );
+  const groups = new Map();
+  for (const market of pending) {
+    const date = tickerScoreboardDate(market);
+    const league = String(market.league || '').toUpperCase();
+    if (!date || !['NBA', 'NFL'].includes(league)) continue;
+    const key = league + '|' + date;
+    if (!groups.has(key)) groups.set(key, { league, date, markets: [] });
+    groups.get(key).markets.push(market);
+  }
+
+  await Promise.all([...groups.values()].map(async ({ league, date, markets: dayMarkets }) => {
+    const path = league === 'NBA' ? 'basketball/nba' : 'football/nfl';
+    const url = new URL(ESPN_BASE + '/' + path + '/scoreboard');
+    url.searchParams.set('dates', date);
+    url.searchParams.set('limit', '1000');
+    const response = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
+    if (!response.ok) throw new Error('ESPN ' + league + ' schedule HTTP ' + response.status);
+    const data = await response.json();
+    const events = (data.events || []).map((event) => scoreboardEvent(event, league));
+    for (const market of dayMarkets) {
+      const team = marketTeamLabel(market);
+      if (!team) continue;
+      const matches = events.filter((event) =>
+        teamMatches(event.homeTeam, team) || teamMatches(event.awayTeam, team)
+      );
+      if (matches.length === 1 && matches[0].eventStartTime) {
+        market.occurrenceTime = matches[0].eventStartTime;
+      }
+    }
+  }));
+}
 function scoreboardEvent(event, league) {
   const competition = event.competitions?.[0];
   const competitors = competition?.competitors || [];
@@ -307,6 +348,15 @@ async function getKalshiMarketsHandler(context, req) {
       market.priority = priority[_series] ?? 99;
       return market;
     });
+
+    // Kalshi's market occurrence_datetime is not consistently populated.
+    // Recover the actual scheduled kickoff/tip from ESPN by ticker date and
+    // selected team, rather than excluding otherwise valid future ladders.
+    try {
+      await enrichScheduledOccurrences(normalized);
+    } catch (error) {
+      context.log.warn('Scheduled occurrence enrichment failed: ' + error.message);
+    }
 
     normalized.sort((a, b) => {
       if (a.priority !== b.priority) return a.priority - b.priority;
