@@ -806,7 +806,7 @@ MATCHUP AND VERDICT:
       instructions,
       input: JSON.stringify(input),
       text: { format: { type: 'json_schema', name: 'angelic_final_interrogation', strict: true, schema } },
-      max_output_tokens: 4000,
+      max_output_tokens: 9000,
     }),
     signal: AbortSignal.timeout(90000),
   });
