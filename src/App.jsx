@@ -1917,7 +1917,7 @@ export default function App() {
     let cancelled = false;
     let running = false;
     const tick = async () => {
-      if (cancelled || running || autoPlayLock || scanRequest || committingPlayBox) return;
+      if (cancelled || active !== 'Dashboard' || running || autoPlayLock || scanRequest || committingPlayBox) return;
       running = true;
       try {
         const profiles = await listSeasonProfiles(root);
@@ -1935,6 +1935,7 @@ export default function App() {
           if (hasCommittedSeasonPiece(profile, trades)) continue;
           candidates.push(profile);
         }
+        if (cancelled || active !== 'Dashboard') return;
         if (candidates.length) {
           const profile = candidates[Math.floor(Math.random() * candidates.length)];
           const attempts = (Number(profile.autoAttempts) || 0) + 1;
