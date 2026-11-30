@@ -219,13 +219,13 @@ export async function deleteSeasonPiece(root, profileId) {
   const metaDir = await root.getDirectoryHandle(META, { create: true });
   const recordsText = await readText(metaDir, 'records.txt');
   if (recordsText) {
-    const kept = recordsText.split('\\n').filter((line) => {
+    const kept = recordsText.split('\n').filter((line) => {
       if (!line || line.startsWith('#')) return true;
-      const columns = line.split('\\t');
+      const columns = line.split('\t');
       try { return JSON.parse(columns[10] || '{}').seasonPieceId !== profileId; }
       catch { return true; }
     });
-    await writeText(metaDir, 'records.txt', kept.join('\\n'));
+    await writeText(metaDir, 'records.txt', kept.join('\n'));
   }
 
   const staged = await readPlayBox(root);
@@ -235,7 +235,7 @@ export async function deleteSeasonPiece(root, profileId) {
 
   await writeText(metaDir, SEASON_PROFILES_FILE, JSON.stringify(
     profiles.filter((item) => item.id !== profileId), null, 2
-  ) + '\\n');
+  ) + '\n');
 
   // A season folder belongs to exactly one season piece.
   await root.removeEntry(SEASON_PREFIX + profile.season, { recursive: true });
