@@ -75,6 +75,15 @@ function askFor(line, side) {
   const v = side === 'NO' ? line?.noAsk : line?.yesAsk;
   return v == null || !Number.isFinite(Number(v)) ? null : Number(v);
 }
+
+// Reduce the selected strategy's payout floor by 0.02x per probability
+// point above 90%, capped at 0.20x at 100% model probability.
+function probabilityAdjustedPayoutFloor(baseFloor, probability) {
+  const p = Number(probability);
+  if (!Number.isFinite(p) || p <= 0.90) return baseFloor;
+  const reduction = Math.min(0.20, Math.max(0, (p - 0.90) * 2));
+  return Math.max(0, baseFloor - reduction);
+}
 function scanLineIndices(lines, side, league) {
   const indices = lines.map((_, index) => index);
   if (side === 'NO') indices.reverse();
@@ -738,7 +747,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           if (risk === 'value') gate.probability = Math.max(0.5, gate.probability - 0.06);
           if (verdict === 'KEEP' && finalSideProbability < (league === 'MLB' ? 0.90 : gate.probability)) verdict = 'REJECT';
           if (verdict === 'KEEP' && finalSideProbability <= ask) verdict = 'REJECT';
-          if (verdict === 'KEEP' && league !== 'MLB' && candidate.payoutMultiple < gate.payout) verdict = 'REJECT';
+          if (verdict === 'KEEP' && league !== 'MLB' && candidate.payoutMultiple < probabilityAdjustedPayoutFloor(gate.payout, finalSideProbability)) verdict = 'REJECT';
           if (verdict === 'KEEP' && !['A', 'B'].includes(review?.interrogation?.matchupGrade)) verdict = 'REJECT';
           const analyzedAt = new Date().toISOString();
           const updated = await updateQualifiedCandidate(root, record.id, {
@@ -821,6 +830,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
         const probability = probabilityFor(analysis, side);
         const ask = askFor(line, side);
         const payout = ask > 0 ? 1 / ask : 0;
+        const adjustedPayoutFloor = probabilityAdjustedPayoutFloor(gate.payout, probability);
         if (probability == null || ask == null) return null;
         if (leagueFor(p) === 'MLB') {
           if (!baseballEnabled || side !== 'NO' || analysis.mlbEligibility?.eligible !== true || probability < 0.90) return null;
@@ -848,7 +858,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           }
           if ((!nflNoWeatherReview && probability < gate.probability) ||
               (nflNoWeatherReview && defensiveReviewCeiling < gate.probability) ||
-              payout < gate.payout) return null;
+              payout < adjustedPayoutFloor) return null;
         }
         const edge = probability - ask;
         const defensiveReviewEdge = leagueFor(p) === 'NFL' && side === 'NO' && probability + 0.30 - ask > 0;
@@ -898,7 +908,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             const ask = askFor(line, pass.side);
             const payout = ask > 0 ? 1 / ask : null;
             const probabilityFloor = isBaseball ? 0.90 : gate.probability;
-            const payoutFloor = isBaseball ? null : gate.payout;
+            const payoutFloor = isBaseball ? null : probabilityAdjustedPayoutFloor(gate.payout, probability);
             const probabilityText = probability == null ? 'n/a' : (probability * 100).toFixed(1) + '%';
             const payoutText = payout == null ? 'n/a' : payout.toFixed(2) + 'x';
             const floorsText = 'probability floor=' + (probabilityFloor * 100).toFixed(1) + '% · payout floor=' + (payoutFloor == null ? 'N/A (MLB)' : '≥' + payoutFloor.toFixed(2) + 'x');
@@ -1221,7 +1231,8 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             : leagueFor(p) === 'NBA' ? teamPPG >= 110 && opponentPA >= 110 : false;
           if (!shootoutProfile) { setError('High Roller requires a high-scoring team profile against a weaker defense; this matchup does not meet the statistical screen.'); return; }
         }
-        if (probability < gate.probability || payout <= gate.payout) { setError(mode + ' strategy thresholds not met: probability ' + Math.round(probability * 100) + '% / payout ' + payout.toFixed(2) + '×.'); return; }
+        const adjustedPayoutFloor = probabilityAdjustedPayoutFloor(gate.payout, probability);
+        if (probability < gate.probability || payout <= adjustedPayoutFloor) { setError(mode + ' strategy thresholds not met: probability ' + Math.round(probability * 100) + '% / payout ' + payout.toFixed(2) + '× (adjusted payout floor ' + adjustedPayoutFloor.toFixed(2) + '×).'); return; }
       }
     }
     if (trades.some((t) => t.ticker === line.ticker && t.side === side)) return;
