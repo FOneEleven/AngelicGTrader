@@ -1315,7 +1315,8 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
               const analysis = analyses[chosen?.ticker], baseProbability = probabilityFor(analysis, side), finalReview = finalProbabilities[chosen?.ticker], probability = finalReview ? (side === 'YES' ? finalReview.probabilityYes : 1 - finalReview.probabilityYes) : baseProbability, ask = askFor(chosen, side);
               const edge = probability == null || ask == null ? null : probability - ask;
               const payout = ask > 0 ? 1 / ask : null;
-              const dashboardLadderId = 'ai-ladder-' + String(p.key || p.event || p.team).replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 100);\n              const already = dashboardRecordIds.includes(dashboardLadderId);
+              const dashboardLadderId = 'ai-ladder-' + String(p.key || p.event || p.team).replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 100);
+              const already = dashboardRecordIds.includes(dashboardLadderId);
               const rowError = analysisErrors[p.key];
               return <tr key={p.key}>
                 <td><b>{closesIn(p.occurrenceTime || p.gameTime)}</b><small style={{display:'block',marginTop:2}}>market closes {closeDate(p.closeTime)}</small></td>
