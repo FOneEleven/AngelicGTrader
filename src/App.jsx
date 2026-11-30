@@ -236,10 +236,85 @@ function groupQualifiedReviewLadders(records) {
   })).sort((a, b) => Date.parse(b.lines[0]?.timestamp || '') - Date.parse(a.lines[0]?.timestamp || ''));
 }
 
+function probabilityFraction(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  const normalized = number > 1 ? number / 100 : number;
+  return normalized >= 0 && normalized <= 1 ? normalized : null;
+}
+
+function compilePredictionProbabilityStats(records = []) {
+  const ladders = new Map();
+  const finalizedWinners = [];
+  for (const record of records) {
+    if (!record || typeof record !== 'object') continue;
+    if (String(record.resolvedOutcome || '').toUpperCase() === 'WON' &&
+        record.resolvedWinningTicker === record.ticker &&
+        record.resolvedWinningProbability != null) {
+      const probability = probabilityFraction(record.resolvedWinningProbability);
+      if (probability != null) finalizedWinners.push({
+        side: String(record.resolvedWinningSide || record.side || 'YES').toUpperCase(),
+        line: Number(record.resolvedWinningLine ?? record.line),
+        probability,
+      });
+    }
+
+    const side = String(record.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
+    const eventTime = record.gameTime || record.occurrenceTime || record.eventStartTime || '';
+    const eventDay = Number.isFinite(Date.parse(eventTime)) ? new Date(eventTime).toISOString().slice(0, 10) : '';
+    const eventKey = [
+      String(record.league || '').toUpperCase(),
+      String(record.team || record.matchup || record.event || record.ticker || record.id || '').toLowerCase().replace(/[^a-z0-9]/g, ''),
+      String(record.opponent || '').toLowerCase().replace(/[^a-z0-9]/g, ''),
+      eventDay,
+      String(record.marketType || 'team-total'),
+      side,
+    ].join('|');
+    if (!ladders.has(eventKey)) ladders.set(eventKey, new Map());
+    const rungMap = ladders.get(eventKey);
+    const rungs = Array.isArray(record.ladderLines) && record.ladderLines.length
+      ? record.ladderLines
+      : [record];
+    for (const rung of rungs) {
+      const yesProbability = probabilityFraction(
+        rung?.modelAnalysis?.prediction?.probabilityYes ??
+        rung?.modelProbabilityYes ??
+        record?.baselineAnalysis?.probabilityYes ??
+        record?.initialFinalProbabilityYes ??
+        record?.finalProbabilityYes
+      );
+      const sideProbability = yesProbability == null
+        ? probabilityFraction(rung?.sideProbability ?? rung?.modelProbability ?? record.modelProbability ?? record.probability)
+        : (side === 'NO' ? 1 - yesProbability : yesProbability);
+      if (sideProbability == null) continue;
+      const rungKey = String(rung?.ticker || (rung?.line != null ? 'line:' + rung.line : record.ticker || record.id || 'single'));
+      const previous = rungMap.get(rungKey);
+      const timestamp = Date.parse(record.timestamp || '') || 0;
+      if (!previous || timestamp >= previous.timestamp) rungMap.set(rungKey, { side, probability: sideProbability, timestamp });
+    }
+  }
+  const predictions = [...ladders.values()].flatMap((rungs) => [...rungs.values()]);
+  const yes = predictions.filter((entry) => entry.side === 'YES').map((entry) => entry.probability);
+  const no = predictions.filter((entry) => entry.side === 'NO').map((entry) => entry.probability);
+  const average = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+  const highestForSide = (side) => finalizedWinners
+    .filter((entry) => entry.side === side && Number.isFinite(entry.line))
+    .sort((a, b) => b.line - a.line)[0] || null;
+  return {
+    total: average(predictions.map((entry) => entry.probability)),
+    yes: average(yes),
+    no: average(no),
+    count: predictions.length,
+    yesCount: yes.length,
+    noCount: no.length,
+    highestYesWinner: highestForSide('YES'),
+    highestNoWinner: highestForSide('NO'),
+  };
+}
+
 function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, paperMode, onNavigate, onActivity, onStartWeek, onAnalyzePiece, onRunSingleLineAnalysis, focusRecordId, onFocusRecordHandled, playBox = [], onAddToPlayBox, onRemoveFromPlayBox, onCommitPlayBox, committingPlayBox, kalshiConnected = false }) {
   const [records, setRecords] = useState([]);
-  const [averageModelProbabilityWin, setAverageModelProbabilityWin] = useState(null);
-  const [resolvedWinCount, setResolvedWinCount] = useState(0);
+  const [predictionProbabilityStats, setPredictionProbabilityStats] = useState({ total: null, yes: null, no: null, count: 0, yesCount: 0, noCount: 0, highestYesWinner: null, highestNoWinner: null });
   const [dashboardClock, setDashboardClock] = useState(Date.now());
   const [recordsExpanded, setRecordsExpanded] = useState(false);
   const [moneyLineRecordsExpanded, setMoneyLineRecordsExpanded] = useState(false);
@@ -261,9 +336,6 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     (async () => {
       const all = await readDashboardRecords(root);
       const historical = await readAllRecords(root);
-      const winningHistory = historical.filter((record) => String(record.resolvedOutcome || '').toUpperCase() === 'WON' && record.resolvedWinningTicker === record.ticker && record.resolvedWinningProbability != null && Number.isFinite(Number(record.resolvedWinningProbability)));
-      setResolvedWinCount(winningHistory.length);
-      setAverageModelProbabilityWin(winningHistory.length ? winningHistory.reduce((sum, record) => sum + Number(record.resolvedWinningProbability), 0) / winningHistory.length : null);
       const profiles = await listSeasonProfiles(root);
       const pieceEntries = await Promise.all(profiles.map(async (profile) => {
         const trades = await readSeasonTrades(root, profile);
@@ -291,7 +363,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
         const confirmedReturns = trades.reduce((sum, trade) => sum + (trade.walletReturnConfirmed === true ? (Number(trade.walletReturnedAmount) || 0) : 0), 0);
         const currentWorth = confirmedWalletReturns(trades);
         return {
-          id: profile.id, profile, earnings: currentWorth, committed,
+          id: profile.id, profile, earnings: currentWorth, committed, trades,
           committedTrades: trades.filter(isCommittedPlayBoxTrade).map((trade) => ({
             id: trade.id, profileId: profile.id, paper: trade.paper === true,
             ticker: trade.ticker, side: String(trade.side || '').toUpperCase(),
@@ -303,6 +375,11 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
           })),
         };
       }));
+      const predictionStats = compilePredictionProbabilityStats([
+        ...historical,
+        ...pieceEntries.flatMap((entry) => entry.trades || []),
+      ]);
+      if (!cancelled) setPredictionProbabilityStats(predictionStats);
       const currentProfiles = pieceEntries.map((entry) => entry.profile);
       if (!cancelled) {
         setSeasonProfiles(currentProfiles.filter((profile) => profile.activePlayer !== false && String(profile.status || 'active').toLowerCase() === 'active' && !profile.selectedLines?.some((line) => line?.ticker)));
@@ -609,7 +686,9 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       <div className="notice notice-live"><div className="notice-icon live"><ShieldAlert size={19}/></div><div><b>Live mode is active</b><span>Recommendations are treated as real trades. Paper mode is off.</span></div><span className="live-dot live"></span></div>
     )}
     <div className="stats-grid">
-      <StatCard title="Average model probability win %" value={averageModelProbabilityWin == null ? "—" : (averageModelProbabilityWin * 100).toFixed(1) + "%"} note={resolvedWinCount ? "The model predicted an average " + (averageModelProbabilityWin * 100).toFixed(1) + "% chance to win for the finalized winning lines (" + resolvedWinCount + " lines)." : "Awaiting finalized winning lines with evaluated model probabilities."} icon={Radar}/>
+      <StatCard title="Average model probability" value={predictionProbabilityStats.total == null ? "—" : (predictionProbabilityStats.total * 100).toFixed(1) + "%"} note={predictionProbabilityStats.count ? "Across " + predictionProbabilityStats.count + " distinct predicted ladder lines. Highest winning finalized line — YES: " + (predictionProbabilityStats.highestYesWinner ? predictionProbabilityStats.highestYesWinner.line + " at " + (predictionProbabilityStats.highestYesWinner.probability * 100).toFixed(1) + "%" : "—") + " · NO: " + (predictionProbabilityStats.highestNoWinner ? predictionProbabilityStats.highestNoWinner.line + " at " + (predictionProbabilityStats.highestNoWinner.probability * 100).toFixed(1) + "%" : "—") + "." : "No saved ladder predictions with evaluated probabilities yet."} icon={Radar}/>
+      <StatCard title="Average YES probability" value={predictionProbabilityStats.yes == null ? "—" : (predictionProbabilityStats.yes * 100).toFixed(1) + "%"} note={predictionProbabilityStats.yesCount + " predicted YES ladder lines."} icon={Radar} tone="blue"/>
+      <StatCard title="Average NO probability" value={predictionProbabilityStats.no == null ? "—" : (predictionProbabilityStats.no * 100).toFixed(1) + "%"} note={predictionProbabilityStats.noCount + " predicted NO ladder lines."} icon={Radar} tone="purple"/>
       <StatCard title="Paper predictions" value="0" note="No predictions recorded yet" icon={BrainCircuit} tone="purple"/>
       <StatCard title="Verified win rate" value="—" note="Requires resolved predictions" icon={Target} tone="green"/>
       <StatCard title="Simulated P/L" value="$0.00" note="No simulated trades yet" icon={ChartNoAxesCombined} tone="blue"/>
@@ -963,9 +1042,10 @@ export default function App() {
             .filter((record) => !finalizedRecordIds.has(record.id))
             .map((record) => ({ ...record, ...(scoreboardStatusByRecordId.get(record.id) || {}) })));
         }
-        const finalizedWinningRecords = (await readAllRecords(root)).filter((record) => String(record.resolvedOutcome || '').toUpperCase() === 'WON' && record.resolvedWinningTicker === record.ticker && record.resolvedWinningProbability != null && Number.isFinite(Number(record.resolvedWinningProbability)));
-        setResolvedWinCount(finalizedWinningRecords.length);
-        setAverageModelProbabilityWin(finalizedWinningRecords.length ? finalizedWinningRecords.reduce((sum, record) => sum + Number(record.resolvedWinningProbability), 0) / finalizedWinningRecords.length : null);
+        const latestRecords = await readAllRecords(root);
+        const latestProfiles = await listSeasonProfiles(root);
+        const latestTrades = (await Promise.all(latestProfiles.map((profile) => readSeasonTrades(root, profile)))).flat();
+        setPredictionProbabilityStats(compilePredictionProbabilityStats([...latestRecords, ...latestTrades]));
         const buyoutState = await readBuyoutMonitorState(root);
         let buyoutStateChanged = false;
         const monitorItems = [
