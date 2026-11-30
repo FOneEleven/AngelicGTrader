@@ -258,10 +258,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
         const latestProfiles = await listSeasonProfiles(root);
         const entries = await Promise.all(latestProfiles.map(async (profile) => [
           profile.id,
-          (await readSeasonTrades(root, profile)).map((trade) => {
-            const market = null;
-            return trade;
-          }),
+          await readSeasonTrades(root, profile),
         ]));
         if (!cancelled) setTradesByPiece(Object.fromEntries(entries));
       } catch (error) {
