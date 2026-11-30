@@ -16,7 +16,7 @@ const isPendingCommittedTrade = (trade, marketByTicker = new Map()) => {
     trade.finalInterrogation?.scoreboard?.status || ''
   ).trim().toUpperCase().replace(/[ -]+/g, '_');
   const scoreboardFinal = /(^|_)(FINAL|COMPLETED|FULL_TIME|GAME_OVER|STATUS_FINAL)(_|$)/.test(scoreboardStatus);
-  const market = marketByTicker.get(String(trade.ticker || ''));
+  const market = marketByTicker instanceof Map ? marketByTicker.get(String(trade.ticker || '')) : null;
   const marketStatus = String(market?.status || '').toLowerCase();
   const marketSettled = ['resolved', 'settled', 'final', 'determined'].includes(marketStatus) || ['yes', 'no'].includes(String(market?.result || '').toLowerCase());
   const committed = trade.source === 'play-box' || Boolean(trade.orderGroupId) || String(trade.id || '').startsWith('playbox-trade-');
@@ -174,7 +174,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
       for (let profile of [...nextProfiles]) {
         const profileTrades = map[profile.id] || [];
         let selectedLine = profile.selectedLines?.[0];
-        const pendingTrade = profileTrades.find(isPendingCommittedTrade) || null;
+        const pendingTrade = profileTrades.find((trade) => isPendingCommittedTrade(trade)) || null;
         const currentWeek = profile.nextScheduledWeek || pendingTrade?.week || 'week1';
         const committedTrade = (selectedLine?.ticker
           ? profileTrades.find((trade) =>
@@ -212,7 +212,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
             playBoxStatus: 'committed',
           };
           const repaired = await updateSeasonProfile(root, profile.id, {
-            status: 'active',
+            status: String(profile.status || '').toLowerCase() === 'reserve' ? 'reserve' : 'active',
             activePlayer: false,
             nextScheduledWeek: committedTrade.week || currentWeek,
             selectedLines: [repairedLine],
@@ -226,7 +226,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
               message: 'Committed match restored from its season trade record; awaiting settlement.',
             },
           });
-          await removeInactivePiece(root, profile.id);
+          if (String(profile.status || '').toLowerCase() !== 'reserve') await removeInactivePiece(root, profile.id);
           nextProfiles = nextProfiles.map((item) => item.id === repaired.id ? repaired : item);
           profile = repaired;
           selectedLine = repairedLine;
