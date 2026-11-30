@@ -394,7 +394,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
           <div className="records-ladder-list" style={{display:'grid',gap:14}}>
             {bucketedQualifiedLadders.map((bucket) => <React.Fragment key={bucket.key}>
               <section className="panel resolution-bucket-heading records-resolution-bucket"><div className="panel-heading"><div><h3>{bucket.label}</h3><p>{bucket.items.length} saved record{bucket.items.length === 1 ? '' : 's'} · expected-resolution window</p></div><button className="secondary-btn" aria-expanded={!!recordBucketExpanded[bucket.key]} onClick={() => setRecordBucketExpanded((old) => ({ ...old, [bucket.key]: !old[bucket.key] }))}>{recordBucketExpanded[bucket.key] ? 'Collapse bucket' : 'Expand bucket'}</button></div></section>
-              {recordBucketExpanded[bucket.key] && bucket.items.map((ladder) => {
+              {recordBucketExpanded[bucket.key] && <div className="resolution-bucket-scroll records-bucket-scroll">{bucket.items.map((ladder) => {
                 const first = ladder.lines[0];
                 const sourcePiece = seasonProfiles.find((piece) => piece.id === first.seasonPieceId);
                 return <section className="panel qualified-record-ladder" key={ladder.key} style={{padding:14}}>
@@ -410,11 +410,11 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
                     <tbody>{ladder.lines.map(renderRecordRow)}</tbody>
                   </table></div>
                 </section>;
-              })}
+              })}</div>}
             </React.Fragment>)}
             {bucketedOrdinaryRecords.map((bucket) => <section className="panel" key={'other-' + bucket.key} style={{padding:14}}>
               <div className="panel-heading"><div><h3 style={{margin:0}}>Other records · {bucket.label}</h3><p>{bucket.items.length} non-qualified prediction records in this resolution window.</p></div><button className="secondary-btn" aria-expanded={!!recordBucketExpanded['other-' + bucket.key]} onClick={() => setRecordBucketExpanded((old) => ({ ...old, ['other-' + bucket.key]: !old['other-' + bucket.key] }))}>{recordBucketExpanded['other-' + bucket.key] ? 'Collapse bucket' : 'Expand bucket'}</button></div>
-              {recordBucketExpanded['other-' + bucket.key] && <div className="table-wrap"><table>
+              {recordBucketExpanded['other-' + bucket.key] && <div className="table-wrap bucket-record-table-scroll"><table>
                 <thead><tr><th>RECORDED</th><th>MATCHUP</th><th>MARKET</th><th>SIDE</th><th>MODEL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>STATUS</th><th>VERDICT REASON</th><th>PLACE BET</th><th>ACTION</th></tr></thead>
                 <tbody>{bucket.items.map(renderRecordRow)}</tbody>
               </table></div>}
@@ -429,10 +429,10 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
           {moneyLineRecordsExpanded && (moneyLineRecords.length ? <div className="records-ladder-list" style={{display:'grid',gap:14}}>
             {bucketedMoneyLineLadders.map((bucket) => <React.Fragment key={'moneyline-' + bucket.key}>
               <section className="panel resolution-bucket-heading money-line-resolution-bucket"><div className="panel-heading"><div><h3>{bucket.label}</h3><p>{bucket.items.length} Money-Line record{bucket.items.length === 1 ? '' : 's'} · expected-resolution window</p></div><button className="secondary-btn" aria-expanded={!!moneyLineBucketExpanded[bucket.key]} onClick={() => setMoneyLineBucketExpanded((old) => ({ ...old, [bucket.key]: !old[bucket.key] }))}>{moneyLineBucketExpanded[bucket.key] ? 'Collapse bucket' : 'Expand bucket'}</button></div></section>
-              {moneyLineBucketExpanded[bucket.key] && bucket.items.map((ladder) => <section className="panel qualified-record-ladder" key={ladder.key} style={{padding:14}}><div className="panel-heading"><div><h3 style={{margin:0}}>{ladder.lines[0].matchup || ladder.lines[0].event || ladder.lines[0].market || 'Money-line matchup'}</h3><p>{ladder.lines.length} qualified money-line records</p></div></div>
-                <div className="table-wrap"><table><thead><tr><th>LINE</th><th>SIDE</th><th>MODEL / FINAL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>VERDICT</th><th>PLACE BET</th><th>ACTION</th></tr></thead><tbody>{ladder.lines.map(renderRecordRow)}</tbody></table></div></section>)}
+              {moneyLineBucketExpanded[bucket.key] && <div className="resolution-bucket-scroll money-line-bucket-scroll">{bucket.items.map((ladder) => <section className="panel qualified-record-ladder" key={ladder.key} style={{padding:14}}><div className="panel-heading"><div><h3 style={{margin:0}}>{ladder.lines[0].matchup || ladder.lines[0].event || ladder.lines[0].market || 'Money-line matchup'}</h3><p>{ladder.lines.length} qualified money-line records</p></div></div>
+                <div className="table-wrap"><table><thead><tr><th>LINE</th><th>SIDE</th><th>MODEL / FINAL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>VERDICT</th><th>PLACE BET</th><th>ACTION</th></tr></thead><tbody>{ladder.lines.map(renderRecordRow)}</tbody></table></div></section>)}</div>}
             </React.Fragment>)}
-            {bucketedOrdinaryMoneyLineRecords.map((bucket) => <section className="panel" key={'other-moneyline-' + bucket.key} style={{padding:14}}><div className="panel-heading"><h3>Other money-line records · {bucket.label}</h3></div><div className="table-wrap"><table><thead><tr><th>RECORDED</th><th>MATCHUP</th><th>MARKET</th><th>SIDE</th><th>MODEL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>STATUS</th><th>PLACE BET</th><th>ACTION</th></tr></thead><tbody>{bucket.items.map(renderRecordRow)}</tbody></table></div></section>)}
+            {bucketedOrdinaryMoneyLineRecords.map((bucket) => <section className="panel" key={'other-moneyline-' + bucket.key} style={{padding:14}}><div className="panel-heading"><h3>Other money-line records · {bucket.label}</h3></div><div className="table-wrap bucket-record-table-scroll"><table><thead><tr><th>RECORDED</th><th>MATCHUP</th><th>MARKET</th><th>SIDE</th><th>MODEL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>STATUS</th><th>PLACE BET</th><th>ACTION</th></tr></thead><tbody>{bucket.items.map(renderRecordRow)}</tbody></table></div></section>)}
           </div> : <div className="empty-state"><b>No money-line records yet</b><span>Game-winner records will appear here.</span></div>)}
         </div>
       </section>
