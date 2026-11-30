@@ -6,21 +6,14 @@ const { app } = require('@azure/functions');
 const KALSHI_BASE = 'https://api.elections.kalshi.com/trade-api/v2';
 
 const PRIORITY_SERIES = [
-  // Team totals are the primary scanner feed.
   'KXNFLTEAMTOTAL',
   'KXMLBTEAMTOTAL',
   'KXNBATEAMTOTAL',
   'KXNCAAFTEAMTOTAL',
   'KXNCAAMBTOTAL',
-  // Add the major game-winner series so the shared cache also has broader
-  // matchup coverage for supported and upcoming sports strategies.
   'KXNFLGAME',
   'KXNBAGAME',
   'KXMLBGAME',
-  'KXNCAAFGAME',
-  'KXNCAAMBGAME',
-  'KXNHLGAME',
-  'KXWNBAGAME',
 ];
 
 async function fetchSeries(seriesTicker) {
@@ -312,8 +305,7 @@ async function getKalshiMarketsHandler(context, req) {
       const market = normalizeMarket(m);
       const priority = {
         KXNFLTEAMTOTAL: 0, KXMLBTEAMTOTAL: 1, KXNBATEAMTOTAL: 2, KXNCAAFTEAMTOTAL: 3, KXNCAAMBTOTAL: 4,
-        KXNFLGAME: 5, KXNBAGAME: 6, KXMLBGAME: 7, KXNCAAFGAME: 8, KXNCAAMBGAME: 9,
-        KXNHLGAME: 10, KXWNBAGAME: 11,
+        KXNFLGAME: 5, KXNBAGAME: 6, KXMLBGAME: 7,
       };
       market.priority = priority[_series] ?? 99;
       return market;
