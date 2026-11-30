@@ -2114,3 +2114,33 @@ tr.row-mid td {
   border-color: rgba(116,190,235,.9);
   background: rgba(55,105,145,.22);
 }
+
+
+/* Event state shown on every Dashboard ladder. */
+.dashboard-event-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-height: 23px;
+  padding: 4px 9px;
+  border: 1px solid rgba(94, 166, 222, .45);
+  border-radius: 999px;
+  background: rgba(35, 104, 158, .16);
+  color: #a9d9ff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .075em;
+  line-height: 1;
+  white-space: nowrap;
+}
+.dashboard-event-status.is-live {
+  border-color: rgba(66, 205, 142, .55);
+  background: rgba(31, 143, 91, .18);
+  color: #83e6b5;
+}
+.dashboard-event-status.is-upcoming {
+  border-color: rgba(94, 166, 222, .45);
+  background: rgba(35, 104, 158, .16);
+  color: #a9d9ff;
+}
