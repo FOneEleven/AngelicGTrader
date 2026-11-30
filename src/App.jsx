@@ -294,7 +294,7 @@ function compilePredictionProbabilityStats(records = []) {
       if (!previous || timestamp >= previous.timestamp) allPredictions.set(key, candidate);
 
       const resolved = String(record.resolutionStatus || '').toLowerCase() === 'resolved' ||
-        ['won', 'lost'].includes(String(record.outcome || record.status || '').toLowerCase()) ||
+        ['won', 'lost'].includes(String(record.outcome || record.resolvedOutcome || record.status || '').toLowerCase()) ||
         String(record.scoreboardStatus || record.resolutionDetails?.scoreboard?.status || '').toUpperCase().includes('FINAL');
       if (resolved) {
         const priorPlayed = playedPredictions.get(key);
@@ -697,7 +697,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       <div className="notice notice-live"><div className="notice-icon live"><ShieldAlert size={19}/></div><div><b>Live mode is active</b><span>Recommendations are treated as real trades. Paper mode is off.</span></div><span className="live-dot live"></span></div>
     )}
     <div className="stats-grid">
-      <StatCard title="Probability win % · played games" value={"YES " + (predictionProbabilityStats.playedYes == null ? "—" : (predictionProbabilityStats.playedYes * 100).toFixed(1) + "%") + " · NO " + (predictionProbabilityStats.playedNo == null ? "—" : (predictionProbabilityStats.playedNo * 100).toFixed(1) + "%")} note={"Played lines · YES " + predictionProbabilityStats.playedYesCount + " / NO " + predictionProbabilityStats.playedNoCount + "    |    Total predicted games · YES " + (predictionProbabilityStats.totalYes == null ? "—" : (predictionProbabilityStats.totalYes * 100).toFixed(1) + "%") + " / NO " + (predictionProbabilityStats.totalNo == null ? "—" : (predictionProbabilityStats.totalNo * 100).toFixed(1) + "%) + " · " + predictionProbabilityStats.totalCount + " distinct predicted lines"} icon={Radar}/>
+      <StatCard title="Probability win % · played games" value={"YES " + (predictionProbabilityStats.playedYes == null ? "—" : (predictionProbabilityStats.playedYes * 100).toFixed(1) + "%") + " · NO " + (predictionProbabilityStats.playedNo == null ? "—" : (predictionProbabilityStats.playedNo * 100).toFixed(1) + "%")} note={"Played lines · YES " + predictionProbabilityStats.playedYesCount + " / NO " + predictionProbabilityStats.playedNoCount + "    |    Total predicted games · YES " + (predictionProbabilityStats.totalYes == null ? "—" : (predictionProbabilityStats.totalYes * 100).toFixed(1) + "%") + " / NO " + (predictionProbabilityStats.totalNo == null ? "—" : (predictionProbabilityStats.totalNo * 100).toFixed(1) + "%") + " · " + predictionProbabilityStats.totalCount + " distinct predicted lines"} icon={Radar}/>
       <StatCard title="Paper predictions" value="0" note="No predictions recorded yet" icon={BrainCircuit} tone="purple"/>
       <StatCard title="Verified win rate" value="—" note="Requires resolved predictions" icon={Target} tone="green"/>
       <StatCard title="Simulated P/L" value="$0.00" note="No simulated trades yet" icon={ChartNoAxesCombined} tone="blue"/>
