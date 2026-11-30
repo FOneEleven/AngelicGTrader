@@ -1915,3 +1915,38 @@ tr.row-mid td {
 }
 .money-line-resolution-bucket h3 { color: #e2cef5; }
 .money-line-resolution-bucket p { color: #c0accf; }
+
+
+/* Each expanded time bucket gets its own three-record viewport. */
+.resolution-bucket-scroll {
+  display: grid;
+  gap: 12px;
+  max-height: 570px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 3px 7px 8px 3px;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: #6385a3 rgba(12,18,27,.55);
+}
+.resolution-bucket-scroll::-webkit-scrollbar,
+.bucket-record-table-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+.resolution-bucket-scroll::-webkit-scrollbar-track,
+.bucket-record-table-scroll::-webkit-scrollbar-track { background: rgba(12,18,27,.55); border-radius: 8px; }
+.records-bucket-scroll::-webkit-scrollbar-thumb,
+.bucket-record-table-scroll::-webkit-scrollbar-thumb { background: #6385a3; border-radius: 8px; }
+.money-line-bucket-scroll::-webkit-scrollbar-thumb { background: #9877b6; border-radius: 8px; }
+.resolution-bucket-scroll > .qualified-record-ladder { min-width: 0; }
+.bucket-record-table-scroll {
+  max-height: 570px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+.money-line-bucket-scroll { scrollbar-color: #9877b6 rgba(12,18,27,.55); }
+@media (max-width: 700px) {
+  .resolution-bucket-scroll,
+  .bucket-record-table-scroll { max-height: 620px; }
+}
