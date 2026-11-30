@@ -1056,21 +1056,27 @@ export default function App() {
         } catch (error) {
           console.warn('Kalshi wallet position synchronization unavailable:', error);
         }
+        // Kalshi positions identify the exact contract by ticker; the ticker encodes
+        // the game/market threshold (including the points rung). Match direction
+        // separately. Never compare allocation to market exposure: fees and fills
+        // make those dollar values differ from the season-piece allocation.
         const walletMatchKeys = new Set();
         const commitmentGroups = new Map();
         for (const entry of work) {
           const side = String(entry.trade.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
-          const key = String(entry.trade.ticker) + '|' + side + '|' + (entry.paper ? 'paper' : 'live');
+          const ticker = String(entry.trade.ticker || '');
+          const key = ticker + '|' + side + '|' + (entry.paper ? 'paper' : 'live');
           commitmentGroups.set(key, (commitmentGroups.get(key) || 0) + Math.max(0, Number(entry.trade.stake ?? entry.trade.allocation ?? 0)));
-        }
-        for (const [key, committedAmount] of commitmentGroups) {
-          const [ticker, side] = key.split('|');
           const position = walletPositionsByTicker.get(ticker);
           if (!position) continue;
           const contracts = Number(position.position_fp ?? position.position ?? 0);
           const walletSide = contracts < 0 ? 'NO' : contracts > 0 ? 'YES' : '';
-          const exposure = Math.abs(Number(position.market_exposure_dollars ?? position.market_exposure ?? 0));
-          if (walletSide === side && exposure > 0 && Math.abs(exposure - committedAmount) <= 0.05) walletMatchKeys.add(key);
+          // Paper mirrors match by exact market ticker (game + points threshold)
+          // and side. A live commitment additionally requires its accepted Kalshi
+          // order ID, which is saved from the placement response.
+          if (walletSide === side && contracts !== 0 && (entry.paper || Boolean(entry.trade.orderId))) {
+            walletMatchKeys.add(key);
+          }
         }
 
         const historicalRecords = await readAllRecords(root);
@@ -1178,7 +1184,11 @@ export default function App() {
         let buyoutStateChanged = false;
         const monitorItems = [
           ...work.filter((entry) => entry.paper || (
-            entry.trade.orderId && (Number(entry.trade.fillCount) > 0 || Number(orderById.get(entry.trade.orderId)?.fill_count) > 0)
+            entry.trade.orderId && (
+              Number(entry.trade.fillCount) > 0 ||
+              Number(orderById.get(entry.trade.orderId)?.fill_count) > 0 ||
+              walletPositionsByTicker.has(String(entry.trade.ticker || ''))
+            )
           )).map((entry) => ({ source: 'trade', trade: entry.trade, profile: entry.profile })),
           ...underReviewRecords.filter((record) =>
             !isFinalScoreboardGame(record) &&
@@ -1231,7 +1241,8 @@ export default function App() {
           const walletContracts = Number(walletPosition?.position_fp ?? walletPosition?.position ?? 0);
           const walletExposure = Math.abs(Number(walletPosition?.market_exposure_dollars ?? walletPosition?.market_exposure ?? 0));
           const walletSide = walletContracts < 0 ? 'NO' : walletContracts > 0 ? 'YES' : '';
-          const walletMatched = walletMatchKeys.has(commitmentKey) && walletSide === side && walletExposure > 0;
+          const walletMatched = walletMatchKeys.has(commitmentKey) && walletSide === side && walletContracts !== 0 &&
+            (trade.paper === true || Boolean(trade.orderId));
           const groupStake = Math.max(0, Number(commitmentGroups.get(commitmentKey) || positionStake));
           const allocationRatio = groupStake > 0 ? Math.min(1, positionStake / groupStake) : 1;
           const walletPositionValue = walletMatched && Number.isFinite(bid) && bid > 0 ? Math.round(Math.abs(walletContracts) * bid * allocationRatio * 100) / 100 : null;
@@ -1241,7 +1252,7 @@ export default function App() {
           const positionValue = walletPositionValue ?? (trade.paper === true ? paperPositionValue : null);
           const maxPayout = walletMatched ? Math.round(Math.abs(walletContracts) * allocationRatio * 100) / 100
             : (trade.paper === true && entryPrice > 0 ? Math.round((positionStake / entryPrice) * 100) / 100 : null);
-          const positionCostBasis = walletMatched ? walletExposure * allocationRatio : positionStake;
+          const positionCostBasis = walletMatched && walletExposure > 0 ? walletExposure * allocationRatio : positionStake;
           const walletFees = walletMatched ? Math.max(0, Number(walletPosition.fees_paid_dollars ?? 0)) * allocationRatio : 0;
           const updatedMetadata = {
             buyoutQuote, buyoutPayoutMultiple: payoutMultiple, buyoutChangePoints: changePoints,
@@ -1250,6 +1261,8 @@ export default function App() {
             buyoutMaxPayout: maxPayout,
             buyoutCostBasis: positionCostBasis,
             buyoutWalletMatched: walletMatched,
+            buyoutWalletOrderId: walletMatched && trade.paper !== true ? (trade.orderId || null) : null,
+            buyoutWalletMatchType: walletMatched ? (trade.paper === true ? 'ticker-side-points-threshold' : 'kalshi-order-id') : null,
             buyoutWalletPositionUpdatedAt: walletMatched ? new Date().toISOString() : null,
             buyoutPositionCheckedAt: new Date().toISOString(),
             buyoutArrow: arrow, buyoutSignal: signal || (previousSignalFresh ? previous.lastSignal : ''),
