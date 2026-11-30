@@ -8,7 +8,7 @@ import { fetchTeamStatistics } from '../lib/sportsStats';
 import { fetchMLBTeamStatistics } from '../lib/mlbStats';
 import { analyzeMarket, analyzeMarketBatch } from '../lib/analyzeMarket';
 import { teamStatsCacheKey, getCachedTeamStats, readTeamStatsCache, setCachedTeamStats } from '../lib/teamStatsCache';
-import { getCachedAnalysis, readAnalysisCache, setCachedAnalysis } from '../lib/analysisCache';
+import { readAnalysisCache, setCachedAnalysis, setCachedAnalyses } from '../lib/analysisCache';
 import { appendSystemLogs } from '../lib/systemLogs';
 import { finalInterrogateCandidate } from '../lib/finalInterrogation';
 
@@ -120,7 +120,7 @@ function analysisKey(market, stats) {
   });
 }
 
-export default function AIPredictions({ dataFolder, onActivity, onNavigate, scanRequest, onQueueSelection, onScanResolved, onAnalyzePiece, autoPlayActive = false, onDashboardRecordSaved }) {
+export default function AIPredictions({ dataFolder, onActivity, onNavigate, scanRequest, onQueueSelection, onScanResolved, onAnalyzePiece, onStartWeek, autoPlayActive = false, onDashboardRecordSaved }) {
   const [markets, setMarkets] = useState([]);
   const [marketsLoaded, setMarketsLoaded] = useState(false);
   const [trades, setTrades] = useState([]);
@@ -486,18 +486,28 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           statsForPrediction.set(p.key, stats);
         }
 
-        // Run Analysis checks every rung in every displayed AI Predictions
-        // ladder. A line with a saved model prediction is already Ready; every
-        // other line is Pending and must receive its own AnalyzeMarket request.
-        const pendingLineTasks = [];
+        // Build one pending-analysis task per matchup ladder. Saved lines are
+        // reused; only missing rungs are sent, grouped into batches of five ladders.
+        const pendingLadderTasks = [];
         const savedAnalysisCache = await readAnalysisCache(root);
         const savedAnalysisEntries = Object.entries(savedAnalysisCache).map(([key, entry]) => {
           try { return [JSON.parse(key), entry]; } catch { return [null, entry]; }
         });
+        const stableAnalysisByTicker = new Map();
+        for (const [key, entry] of savedAnalysisEntries) {
+          if (!key?.ticker || !entry?.data?.prediction) continue;
+          const stableKey = key.ticker + '|' + Number(key.line);
+          const previous = stableAnalysisByTicker.get(stableKey);
+          if (!previous || Date.parse(entry.cachedAt || '') > Date.parse(previous.cachedAt || '')) {
+            stableAnalysisByTicker.set(stableKey, entry);
+          }
+        }
         for (const p of orderedPredictions) {
           const stats = statsForPrediction.get(p.key);
           if (!stats || !p.lines?.length) continue;
           const league = leagueFor(p);
+          const pendingMarkets = [];
+          const cacheKeys = {};
           for (const line of p.lines) {
             if (!line?.ticker) continue;
             const market = {
@@ -509,21 +519,26 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
               gameTime: p.occurrenceTime || p.gameTime || null,
             };
             const cacheKey = analysisKey(market, stats);
-            const exactCached = await getCachedAnalysis(root, cacheKey);
-            const stableCached = savedAnalysisEntries
-              .filter(([key, entry]) => key && key.ticker === line.ticker &&
-                Number(key.line) === Number(line.line) && entry?.data?.prediction)
-              .sort((a, b) => Date.parse(b[1]?.cachedAt || '') - Date.parse(a[1]?.cachedAt || ''))[0]?.[1];
+            const exactCached = savedAnalysisCache[cacheKey];
+            const exactAge = exactCached?.cachedAt ? Date.now() - Date.parse(exactCached.cachedAt) : Infinity;
+            const exactIsFresh = Number.isFinite(exactAge) && exactAge >= 0 && exactAge <= 12 * 60 * 60 * 1000;
+            const stableCached = stableAnalysisByTicker.get(line.ticker + '|' + Number(line.line));
             const restored = analyses[line.ticker];
-            const cached = exactCached?.data?.prediction ? exactCached
+            const cached = exactIsFresh && exactCached?.data?.prediction ? exactCached
               : stableCached?.data?.prediction ? stableCached
               : restored?.prediction ? { data: restored } : null;
             if (cached) {
               nextAnalyses[line.ticker] = cached.data;
               continue;
             }
-            pendingLineTasks.push({
-              predictionKey: p.key, league, team: p.team, market, cacheKey,
+            pendingMarkets.push(market);
+            cacheKeys[market.ticker] = cacheKey;
+          }
+          if (pendingMarkets.length) {
+            pendingLadderTasks.push({
+              predictionKey: p.key, league, team: p.team, opponent: stats.opponent?.name || '',
+              closeTime: p.closeTime || null, gameTime: p.occurrenceTime || p.gameTime || null,
+              markets: pendingMarkets, cacheKeys,
               teamStats: { ...stats.team, modelInputs: stats.modelInputs, recentGames: stats.recentGames, dataQuality: stats.dataQuality },
               opponentStats: stats.opponent,
               context: league === 'MLB'
@@ -532,28 +547,43 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             });
           }
         }
-        let completedLines = Object.keys(nextAnalyses).length;
-        if (pendingLineTasks.length) {
-          setBatchStatus({ phase: 'analysis-internet', message: 'Analyzing every Pending line across all displayed ladders.', batch: 0, total: pendingLineTasks.length, ladders: pendingLineTasks.length, lines: pendingLineTasks.length });
+        const totalPendingLines = pendingLadderTasks.reduce((sum, ladder) => sum + ladder.markets.length, 0);
+        const totalBatches = Math.ceil(pendingLadderTasks.length / 5);
+        let completedPendingLines = 0;
+        if (pendingLadderTasks.length) {
+          setBatchStatus({ phase: 'analysis-internet', message: 'Analyzing Pending lines in matchup-ladder batches of up to five.', batch: 0, total: totalBatches, ladders: pendingLadderTasks.length, lines: totalPendingLines });
         }
-        for (let index = 0; index < pendingLineTasks.length; index += 1) {
+        for (let offset = 0; offset < pendingLadderTasks.length; offset += 5) {
           if (cancelled) return;
-          const task = pendingLineTasks[index];
-          const batchNumber = index + 1;
-          setProgress('Analyzing Pending line ' + batchNumber + ' / ' + pendingLineTasks.length + ' · ' + task.market.ticker);
-          setBatchStatus({ phase: 'sending', message: 'Sending one Pending line to AnalyzeMarket.', batch: batchNumber, total: pendingLineTasks.length, ladders: 1, lines: 1 });
-          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'PENDING LINE ANALYSIS SENT · ' + task.league + ' · ' + task.market.ticker }]);
-          const data = await analyzeMarket({
-            market: task.market,
-            teamStats: task.teamStats,
-            opponentStats: task.opponentStats,
-            context: task.context,
-          });
-          await setCachedAnalysis(root, task.cacheKey, data);
-          nextAnalyses[task.market.ticker] = data;
-          completedLines += 1;
-          setBatchStatus({ phase: 'complete', message: 'Pending line is Ready.', batch: batchNumber, total: pendingLineTasks.length, ladders: 1, lines: 1 });
-          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'PENDING LINE READY · ' + task.market.ticker }]);
+          const batch = pendingLadderTasks.slice(offset, offset + 5);
+          const batchNumber = Math.floor(offset / 5) + 1;
+          const batchLines = batch.reduce((sum, ladder) => sum + ladder.markets.length, 0);
+          const batchTickers = batch.flatMap((ladder) => ladder.markets.map((market) => market.ticker));
+          setProgress('Analyzing batch ' + batchNumber + ' / ' + totalBatches + ' · ' + batch.length + ' ladders · ' + batchLines + ' Pending lines');
+          setBatchStatus({ phase: 'sending', message: 'Sending ' + batch.length + ' Pending matchup ladders in one AnalyzeMarket batch request.', batch: batchNumber, total: totalBatches, ladders: batch.length, lines: batchLines });
+          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'PENDING LADDER BATCH SENT · batch=' + batchNumber + '/' + totalBatches + ' · ladders=' + batch.length + ' · lines=' + batchLines + ' · tickers=' + batchTickers.join(',') }]);
+          const requestLadders = batch.map(({ cacheKeys, ...ladder }) => ladder);
+          const resultsByTicker = await analyzeMarketBatch(requestLadders);
+          const cacheEntries = [];
+          for (const ladder of batch) {
+            for (const market of ladder.markets) {
+              const data = resultsByTicker.get(market.ticker);
+              if (!data?.prediction || !Number.isFinite(Number(data.prediction.probabilityYes)) ||
+                  Number(data.prediction.probabilityYes) < 0 || Number(data.prediction.probabilityYes) > 1) {
+                throw new Error('AnalyzeMarket batch returned no valid prediction for ' + market.ticker + '. No lines from this batch were marked Ready.');
+              }
+              cacheEntries.push([ladder.cacheKeys[market.ticker], data]);
+            }
+          }
+          // Persist the complete successful batch in one serialized cache update.
+          await setCachedAnalyses(root, cacheEntries);
+          for (const [key, data] of cacheEntries) {
+            const cacheKey = JSON.parse(key);
+            nextAnalyses[cacheKey.ticker] = data;
+          }
+          completedPendingLines += batchLines;
+          setBatchStatus({ phase: 'received', message: 'Batch response validated and saved. ' + completedPendingLines + ' / ' + totalPendingLines + ' Pending lines are now Ready.', batch: batchNumber, total: totalBatches, ladders: batch.length, lines: batchLines });
+          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'PENDING LADDER BATCH READY · batch=' + batchNumber + '/' + totalBatches + ' · ladders=' + batch.length + ' · lines=' + batchLines }]);
         }
         if (cancelled) return;
         setBatchStatus({ phase: 'qualifying', message: 'Market ladders are ready. Locating qualifying matches and evaluating every eligible line.', batch: 0, total: 0, ladders: ladderTasks.length, lines: Object.keys(nextAnalyses).length });
@@ -1366,8 +1396,8 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
               className="secondary-btn"
               style={{width:'100%',marginTop:12,justifyContent:'center'}}
               disabled={!seasonProfile || seasonProfile.activePlayer === false || busy || !predictions.length}
-              onClick={() => onAnalyzePiece?.(seasonProfile)}
-            >Run Analysis</button>
+              onClick={() => onStartWeek?.(seasonProfile)}
+            >Start Next Week</button>
           </div>
           <div className="notice" role="status" aria-live="polite" style={{display:'block',minWidth:0,minHeight:138,boxSizing:'border-box',overflow:'visible',position:'relative'}}>
             <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>
