@@ -237,6 +237,7 @@ function groupQualifiedReviewLadders(records) {
 }
 
 function probabilityFraction(value) {
+  if (value == null || value === '') return null;
   const number = Number(value);
   if (!Number.isFinite(number)) return null;
   const normalized = number > 1 ? number / 100 : number;
