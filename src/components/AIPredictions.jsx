@@ -266,7 +266,13 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
         profile.activePlayer !== false && !profile.selectedLines?.some((line) => line?.ticker)
       );
       const requestedProfileId = scanRequest?.requestId !== handledScanRef.current ? scanRequest?.profileId : null;
-      const activeProfile = eligibleProfiles.find((profile) => profile.id === requestedProfileId) || eligibleProfiles.find((profile) => profile.id === selectedPieceId) || eligibleProfiles.find((profile) => profile.id === 'season-' + (activeSeason || season)) || null;
+      // Updating an existing Dashboard record is not a new piece selection.
+      // Its owner may already have a selected line or be inactive, so resolve
+      // the explicitly requested profile from the full profile list first.
+      const requestedProfile = scanRequest?.mode === 'single-line'
+        ? profiles.find((profile) => profile.id === requestedProfileId)
+        : eligibleProfiles.find((profile) => profile.id === requestedProfileId);
+      const activeProfile = requestedProfile || eligibleProfiles.find((profile) => profile.id === selectedPieceId) || eligibleProfiles.find((profile) => profile.id === 'season-' + (activeSeason || season)) || null;
       if (activeProfile && selectedPieceId !== activeProfile.id) setSelectedPieceId(activeProfile.id);
       if (activeProfile && activeProfile.season !== season) setSeason(activeProfile.season);
       setSeasonProfile(activeProfile);
@@ -614,9 +620,10 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
     if (scanRequest.mode === 'single-line') {
       (async () => {
         setBusy(true); setError('');
+        let record = null;
         try {
           const records = await readDashboardRecords(root);
-          const record = records.find((item) => item.id === scanRequest.targetRecordId);
+          record = records.find((item) => item.id === scanRequest.targetRecordId);
           if (!record) throw new Error('The Dashboard review record could not be found.');
           const prediction = predictions.find((item) => item.lines?.some((line) => line.ticker === record.ticker));
           if (!prediction) throw new Error('The selected market is no longer in the active prediction dataset.');
@@ -763,7 +770,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           finishScan({ profileId: seasonProfile.id, selected: false, targetRecordId: record.id, postAction: scanRequest.postAction || { type: 'default' }, reason: 'single-line-analysis-complete' });
         } catch (error) {
           const failureMessage = error.message || 'Single-line final interrogation failed';
-          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FINAL INTERROGATION FAILED · mode=single-line · ticker=' + record.ticker + ' · side=' + side + ' · error=' + failureMessage }]);
+          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FINAL INTERROGATION FAILED · mode=single-line · ticker=' + (record?.ticker || scanRequest.targetTicker || 'unknown') + ' · side=' + (record?.side || scanRequest.targetSide || 'unknown') + ' · error=' + failureMessage }]);
           setError(failureMessage);
           setBatchStatus({ phase: 'error', message: failureMessage, batch: 0, total: 0, ladders: 0, lines: 0 });
           finishScan({ profileId: seasonProfile.id, selected: false, targetRecordId: scanRequest.targetRecordId, postAction: scanRequest.postAction || { type: 'default' }, reason: 'single-line-analysis-failed' });
