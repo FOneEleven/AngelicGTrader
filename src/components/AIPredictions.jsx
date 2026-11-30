@@ -1211,7 +1211,12 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
         strategy: seasonProfile?.strategy || p.strategy || null, selectionStrategy: seasonProfile?.selectionStrategy || '', riskPreference: seasonProfile?.riskPreference || 'probability', seasonPieceId: seasonProfile?.id || null, week, ticker: line.ticker, line: line.line, marketProbability: ask,
         modelProbability: probability, edge: probability - ask, modelVersion: analysis.model || 'OpenAI',
         // A Record action creates a Dashboard ladder entry at the exact selected rung and side.
-        source: 'ai-prediction-record', isQualifiedCandidate: true, ladderLines: p.lines,
+        source: 'ai-prediction-record', isQualifiedCandidate: true,
+        ladderLines: p.lines.map((rung) => {
+          const rungAnalysis = analyses[rung.ticker];
+          const rungProbabilityYes = rungAnalysis?.prediction?.probabilityYes;
+          return { ...rung, modelProbabilityYes: rungProbabilityYes != null && Number.isFinite(Number(rungProbabilityYes)) ? Number(rungProbabilityYes) : null };
+        }),
         team: p.team, opponent: stats.opponent?.name || 'opponent', league: leagueFor(p), event: p.event || '',
         gameTime: p.gameTime || p.occurrenceTime || null, occurrenceTime: p.occurrenceTime || p.gameTime || null,
         eventTime: p.eventTime || null, closeTime: p.closeTime || null, expectedExpiration: p.closeTime || null,
