@@ -381,14 +381,27 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     const rungProbability = Number.isFinite(savedRungProbabilityYes)
       ? (String(r.side || 'YES').toUpperCase() === 'NO' ? 1 - savedRungProbabilityYes : savedRungProbabilityYes)
       : selectedRung?.sideProbability != null ? Number(selectedRung.sideProbability) : null;
-    const savedFinalProbability = isOriginalRung && r.finalSideProbability != null
+    const savedFinalProbabilityRaw = isOriginalRung && r.finalSideProbability != null
       ? Number(r.finalSideProbability)
+      : NaN;
+    const hasEvaluatedFinalProbability = isOriginalRung &&
+      (r.finalProbabilityEvaluated === true || r.finalInterrogation?.interrogation?.probabilityEvaluated === true) &&
+      Number.isFinite(savedFinalProbabilityRaw) && savedFinalProbabilityRaw >= 0 && savedFinalProbabilityRaw <= 1;
+    const savedFinalProbability = hasEvaluatedFinalProbability ? savedFinalProbabilityRaw : null;
+    // A legacy placeholder or an eligibility-only review must never override
+    // the probability actually saved for this rung by AnalyzeMarket.
+    const storedRecordProbabilityRaw = r.modelProbability ?? r.probability;
+    const storedRecordProbabilityNumber = storedRecordProbabilityRaw == null ? NaN : Number(storedRecordProbabilityRaw);
+    const storedRecordProbability = Number.isFinite(storedRecordProbabilityNumber)
+      ? (storedRecordProbabilityNumber > 1 ? storedRecordProbabilityNumber / 100 : storedRecordProbabilityNumber)
       : null;
     const modelProbabilityValue = savedFinalProbability != null
       ? savedFinalProbability
-      : selectedRung ? rungProbability
-      : r.modelProbability != null ? Number(r.modelProbability)
-      : Number(r.probability) / 100;
+      : rungProbability != null && Number.isFinite(rungProbability) && rungProbability >= 0 && rungProbability <= 1
+        ? rungProbability
+        : storedRecordProbability != null && storedRecordProbability >= 0 && storedRecordProbability <= 1
+          ? storedRecordProbability
+          : null;
     const displayRecord = {
       ...r,
       ticker: selectedRung?.ticker || r.ticker,
