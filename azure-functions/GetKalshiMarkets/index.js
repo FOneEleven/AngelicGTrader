@@ -16,19 +16,41 @@ const PRIORITY_SERIES = [
 ];
 
 async function fetchSeries(seriesTicker) {
-  const url = new URL(`${KALSHI_BASE}/markets`);
-  url.searchParams.set('series_ticker', seriesTicker);
-  url.searchParams.set('status', 'open');
-  url.searchParams.set('limit', '1000');
+  const marketsByTicker = new Map();
+  const seenCursors = new Set();
+  let cursor = '';
 
-  const res = await fetch(url.toString(), {
-    headers: { Accept: 'application/json' },
-  });
+  // Kalshi can have more than 1,000 open contracts in a team-total series.
+  // Fetch every cursor page so a high-volume first page cannot hide the
+  // opposing team's ladder (for example Lakers/Houston or Wizards/Hornets).
+  for (let page = 0; page < 25; page++) {
+    const url = new URL(`${KALSHI_BASE}/markets`);
+    url.searchParams.set('series_ticker', seriesTicker);
+    url.searchParams.set('status', 'open');
+    url.searchParams.set('limit', '1000');
+    if (cursor) url.searchParams.set('cursor', cursor);
 
-  if (!res.ok) return [];
+    const res = await fetch(url.toString(), {
+      headers: { Accept: 'application/json' },
+    });
 
-  const data = await res.json();
-  return Array.isArray(data.markets) ? data.markets : [];
+    if (!res.ok) {
+      if (page === 0) return [];
+      throw new Error(`Kalshi ${seriesTicker} pagination failed with HTTP ${res.status}`);
+    }
+
+    const data = await res.json();
+    for (const market of Array.isArray(data.markets) ? data.markets : []) {
+      if (market?.ticker) marketsByTicker.set(market.ticker, market);
+    }
+
+    const nextCursor = String(data.cursor || '').trim();
+    if (!nextCursor || seenCursors.has(nextCursor)) break;
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+  }
+
+  return [...marketsByTicker.values()];
 }
 
 function leagueOf(ticker = '') {
