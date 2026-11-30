@@ -477,7 +477,40 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       <td>{r.isQualifiedCandidate ? <>{displayRecord.line ?? '—'}{ladderLines.length > 0 && <div className="record-ladder-slider" style={{display:'flex',alignItems:'center',gap:6,marginTop:5}}><input type="range" min="0" max={Math.max(0,ladderLines.length - 1)} step="1" value={selectedIndex} onChange={(event) => setRecordRungIndex((old) => ({ ...old, [r.id]: Number(event.target.value) }))} aria-label={'Select ladder rung for ' + (r.matchup || r.team || r.ticker)}/><small>{displayRecord.side} · {displayRecord.line}</small></div>}{r.buyoutArrow && <small className={`buyout-trend ${r.buyoutArrow === '↑' ? 'up' : r.buyoutArrow === '↓' ? 'down' : ''}`}>{r.buyoutArrow} {Number(r.buyoutChangePoints || 0).toFixed(1)} pts</small>}{r.buyoutSignal && <strong className={`buyout-flag ${r.buyoutSignal}`}>! {String(r.buyoutSignal).toUpperCase()} · {r.slowPaceExplanation || 'Pacing review pending'}</strong>}</> : new Date(r.timestamp).toLocaleString()}</td>
       {!r.isQualifiedCandidate && <td>{r.matchup}</td>}
       {!r.isQualifiedCandidate && <td>{r.market}</td>}
-      <td><span>{String(displayRecord.side || 'YES').toUpperCase()}</span></td>
+      <td><div className="record-side-toggle">
+        <span className={String(displayRecord.side || 'YES').toUpperCase() === 'YES' ? 'record-side-active' : ''}>YES</span>
+        <button
+          type="button"
+          className="secondary-btn record-side-flip"
+          aria-label={'Flip ' + (displayRecord.side || 'YES') + ' side for ' + (r.matchup || r.ticker)}
+          title="Flip this record between YES and NO"
+          onClick={async () => {
+            const nextSide = String(r.side || 'YES').toUpperCase() === 'YES' ? 'NO' : 'YES';
+            const oppositeAskRaw = selectedRung
+              ? (nextSide === 'NO'
+                  ? (isOriginalRung ? (r.noAsk ?? selectedRung.noAsk) : selectedRung.noAsk)
+                  : (isOriginalRung ? (r.yesAsk ?? selectedRung.yesAsk) : selectedRung.yesAsk))
+              : (nextSide === 'NO' ? r.noAsk : r.yesAsk);
+            const oppositeAsk = oppositeAskRaw != null && Number.isFinite(Number(oppositeAskRaw)) ? Number(oppositeAskRaw) : null;
+            const flippedProbability = modelProbabilityValue != null ? Math.max(0, Math.min(1, 1 - modelProbabilityValue)) : null;
+            const patch = {
+              side: nextSide,
+              ...(oppositeAsk != null ? { price: Math.round(oppositeAsk * 100), marketProbability: oppositeAsk, payoutMultiple: oppositeAsk > 0 ? 1 / oppositeAsk : null, quoteUpdatedAt: new Date().toISOString() } : {}),
+              ...(flippedProbability != null ? { probability: flippedProbability, modelProbability: flippedProbability, finalSideProbability: hasEvaluatedFinalProbability ? 1 - savedFinalProbability : null } : {}),
+              ...(r.isQualifiedCandidate ? { finalVerdict: 'REVIEW', analysisBlocked: true, sideFlippedAt: new Date().toISOString() } : {}),
+            };
+            try {
+              await updateTradeRecord(dataFolder.handle, r.id, patch);
+              setRecords((old) => old.map((item) => item.id === r.id ? { ...item, ...patch } : item));
+              setRecordActionMessage((old) => ({ ...old, [r.id]: 'Side changed to ' + nextSide + (r.isQualifiedCandidate ? ' · run a fresh single-line analysis before placing.' : '') }));
+              onActivity?.('RECORD_SIDE_FLIPPED', 'Dashboard record side changed to ' + nextSide + ' · ' + (r.market || r.matchup || r.ticker));
+            } catch (error) {
+              setRecordActionMessage((old) => ({ ...old, [r.id]: error.message || 'Could not change record side.' }));
+            }
+          }}
+        >Flip</button>
+        <span className={String(displayRecord.side || 'YES').toUpperCase() === 'NO' ? 'record-side-active' : ''}>NO</span>
+      </div></td>
       <td>{Number.isFinite(modelProbabilityValue) ? Math.round(modelProbabilityValue * 100) + '%' : '—'}</td>
       <td><span title="Current YES and NO asks">YES {yesQuoteText} · NO {noQuoteText}</span><small className="record-selected-price">Selected {displayRecord.side} · {displayRecord.price}¢</small></td><td>{payout}</td>
       <td><span className="status-pill">{displayRecord.isQualifiedCandidate ? (displayRecord.analysisBlocked ? 'BLOCKED · ANALYSIS STALE' : (displayRecord.finalVerdict || 'OPEN')) : (displayRecord.status || 'open')}</span></td>
