@@ -46,12 +46,9 @@ function formatLocalEventTime(value) {
 
 function getPiecePositionValue(trades) {
   const committed = trades.filter(isPendingCommittedTrade);
-  if (!committed.length) return null;
-  return committed.reduce((sum, trade) => {
-    const stake = Math.max(0, Number(trade.stake ?? trade.allocation ?? 0));
-    const value = Number(trade.buyoutPositionValue);
-    return sum + (Number.isFinite(value) && value >= 0 ? value : stake);
-  }, 0);
+  const valued = committed.filter((trade) => Number.isFinite(Number(trade.buyoutPositionValue)) && Number(trade.buyoutPositionValue) >= 0);
+  if (!valued.length) return null;
+  return valued.reduce((sum, trade) => sum + Number(trade.buyoutPositionValue), 0);
 }
 function getPieceMaxPayout(trades) {
   return trades.filter(isPendingCommittedTrade).reduce((sum, trade) => {
