@@ -222,9 +222,9 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     (async () => {
       const all = await readDashboardRecords(root);
       const historical = await readAllRecords(root);
-      const winningHistory = historical.filter((record) => String(record.resolvedOutcome || '').toUpperCase() === 'WON' && Number.isFinite(Number(record.initialFinalSideProbability)));
+      const winningHistory = historical.filter((record) => String(record.resolvedOutcome || '').toUpperCase() === 'WON' && record.resolvedWinningTicker === record.ticker && record.resolvedWinningProbability != null && Number.isFinite(Number(record.resolvedWinningProbability)));
       setResolvedWinCount(winningHistory.length);
-      setAverageModelProbabilityWin(winningHistory.length ? winningHistory.reduce((sum, record) => sum + Number(record.initialFinalSideProbability), 0) / winningHistory.length : null);
+      setAverageModelProbabilityWin(winningHistory.length ? winningHistory.reduce((sum, record) => sum + Number(record.resolvedWinningProbability), 0) / winningHistory.length : null);
       const profiles = await listSeasonProfiles(root);
       const pieceEntries = await Promise.all(profiles.map(async (profile) => {
         const trades = await readSeasonTrades(root, profile);
@@ -755,12 +755,14 @@ export default function App() {
         const dashboardRecords = await readDashboardRecords(root);
         const historicalRecords = await readAllRecords(root);
         const finalGroups = new Map();
+        const finalizedMoneyLineIds = new Set();
         for (const record of historicalRecords) {
           const scoreboard = scoreboardForRecord(record);
           const scoreboardFinal = String(scoreboard?.status || record.scoreboardStatus || '').toUpperCase() === 'FINAL';
           const marketStatus = String(marketByTicker.get(record.ticker)?.status || record.status || '').toLowerCase();
           const marketFinal = ['closed', 'resolved', 'settled', 'final', 'won', 'lost'].includes(marketStatus);
           if (!scoreboardFinal && !marketFinal) continue;
+          if (record.marketType === 'moneyline-record') finalizedMoneyLineIds.add(record.id);
           const yesProbability = record.finalProbabilityEvaluated === true && record.finalProbabilityYes != null
             ? Number(record.finalProbabilityYes)
             : record.finalInterrogation?.interrogation?.probabilityEvaluated === true
@@ -811,9 +813,10 @@ export default function App() {
             resolvedWinningSide: closestWinner?.side || null, scoreboardStatus: 'FINAL',
           }).catch(() => {});
         }
-        const finalizedWinningRecords = (await readAllRecords(root)).filter((record) => String(record.resolvedOutcome || '').toUpperCase() === 'WON' && Number.isFinite(Number(record.initialFinalSideProbability)));
+        if (finalizedMoneyLineIds.size) setRecords((old) => old.filter((record) => !finalizedMoneyLineIds.has(record.id)));
+        const finalizedWinningRecords = (await readAllRecords(root)).filter((record) => String(record.resolvedOutcome || '').toUpperCase() === 'WON' && record.resolvedWinningTicker === record.ticker && record.resolvedWinningProbability != null && Number.isFinite(Number(record.resolvedWinningProbability)));
         setResolvedWinCount(finalizedWinningRecords.length);
-        setAverageModelProbabilityWin(finalizedWinningRecords.length ? finalizedWinningRecords.reduce((sum, record) => sum + Number(record.initialFinalSideProbability), 0) / finalizedWinningRecords.length : null);
+        setAverageModelProbabilityWin(finalizedWinningRecords.length ? finalizedWinningRecords.reduce((sum, record) => sum + Number(record.resolvedWinningProbability), 0) / finalizedWinningRecords.length : null);
         const underReviewRecords = dashboardRecords.filter((record) => record.isQualifiedCandidate === true && (
           String(record.finalVerdict || '').toUpperCase() === 'REVIEW' ||
           ['review', 'under-review', 'under review', 'qualified-review'].includes(String(record.status || '').toLowerCase())
@@ -1156,7 +1159,7 @@ export default function App() {
           record.isQualifiedCandidate === true &&
           record.marketType === 'moneyline-record' &&
           record.ticker &&
-          !['closed', 'resolved', 'settled', 'final', 'won', 'lost'].includes(String(record.status || '').toLowerCase()) && !isFinalScoreboardGame(record)
+          !['closed', 'resolved', 'settled', 'final', 'won', 'lost'].includes(String(record.status || '').toLowerCase()) && !['closed', 'resolved', 'settled', 'final', 'won', 'lost'].includes(String(marketByTicker.get(record.ticker)?.status || '').toLowerCase()) && !isFinalScoreboardGame(record)
         );
         if (!moneyLineRecords.length) return;
         const markets = await fetchSportsMarkets();
