@@ -704,19 +704,19 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             price: Math.round(ask * 100),
           });
           if (!updated) throw new Error('The review record could not be updated in metadata.');
-          const interrogation = review?.interrogation || {};
+          const interrogationForLog = review?.interrogation || {};
           const diagnostic = {
             mode: 'single-line', ticker: record.ticker, matchup: record.matchup || record.event || '',
             line: record.line ?? record.marketLine ?? null, side, verdict,
             baselineProbability: probability, finalProbability: finalProbabilityEvaluated ? finalProbability : null,
             probabilityEvaluated: finalProbabilityEvaluated, ask, payoutMultiple: ask > 0 ? 1 / ask : null,
-            matchupGrade: interrogation.matchupGrade || null,
-            summary: interrogation.summary || interrogation.verdictReason || interrogation.reason || '',
-            reasoning: interrogation.reasoning || [], risks: interrogation.risks || [],
-            missingData: interrogation.missingData || [], scoreboard: interrogation.scoreboard || null,
-            injuryContext: interrogation.injuryContext || interrogation.injuryImpact || null,
-            opponentStrengthPercentile: interrogation.opponentStrengthPercentile ?? null,
-            motivationAdjustmentPoints: interrogation.motivationAdjustmentPoints ?? null,
+            matchupGrade: interrogationForLog.matchupGrade || null,
+            summary: interrogationForLog.summary || interrogationForLog.verdictReason || interrogationForLog.reason || '',
+            reasoning: interrogationForLog.reasoning || [], risks: interrogationForLog.risks || [],
+            missingData: interrogationForLog.missingData || [], scoreboard: interrogationForLog.scoreboard || null,
+            injuryContext: interrogationForLog.injuryContext || interrogationForLog.injuryImpact || null,
+            opponentStrengthPercentile: interrogationForLog.opponentStrengthPercentile ?? null,
+            motivationAdjustmentPoints: interrogationForLog.motivationAdjustmentPoints ?? null,
             audit: review?.audit || null,
           };
           updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FINAL INTERROGATION · ' + JSON.stringify(diagnostic) }]);
@@ -976,20 +976,20 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
         const probabilityEvaluated = review?.interrogation?.probabilityEvaluated === true;
         const reviewed = { ...candidate, finalVerdict: verdict, finalProbabilityYes: probabilityEvaluated ? finalProbability : null, finalProbabilityEvaluated: probabilityEvaluated, finalSideProbability: probabilityEvaluated ? sideProbability : null, finalEdge: probabilityEvaluated ? sideProbability - candidate.ask : null, finalInterrogation: review, finalInterrogatedAt: new Date().toISOString(), finalReviewError: reviewError };
         interrogatedCandidates.push(reviewed);
-        const interrogation = review?.interrogation || {};
+        const interrogationForLog = review?.interrogation || {};
         const diagnostic = {
           mode: 'qualification-scan', ticker: candidate.ticker, event: candidate.event || '',
           team: candidate.team || '', opponent: stats?.opponent?.name || '', league: candidate.league,
           line: candidate.line, side: candidate.side, verdict,
           baselineProbability: candidate.probability, finalProbability: probabilityEvaluated ? finalProbability : null,
           probabilityEvaluated, ask: candidate.ask, payoutMultiple: candidate.payoutMultiple,
-          matchupGrade: interrogation.matchupGrade || null,
-          summary: interrogation.summary || interrogation.verdictReason || interrogation.reason || '',
-          reasoning: interrogation.reasoning || [], risks: interrogation.risks || [],
-          missingData: interrogation.missingData || [], scoreboard: interrogation.scoreboard || null,
-          injuryContext: interrogation.injuryContext || interrogation.injuryImpact || null,
-          opponentStrengthPercentile: interrogation.opponentStrengthPercentile ?? null,
-          motivationAdjustmentPoints: interrogation.motivationAdjustmentPoints ?? null,
+          matchupGrade: interrogationForLog.matchupGrade || null,
+          summary: interrogationForLog.summary || interrogationForLog.verdictReason || interrogationForLog.reason || '',
+          reasoning: interrogationForLog.reasoning || [], risks: interrogationForLog.risks || [],
+          missingData: interrogationForLog.missingData || [], scoreboard: interrogationForLog.scoreboard || null,
+          injuryContext: interrogationForLog.injuryContext || interrogationForLog.injuryImpact || null,
+          opponentStrengthPercentile: interrogationForLog.opponentStrengthPercentile ?? null,
+          motivationAdjustmentPoints: interrogationForLog.motivationAdjustmentPoints ?? null,
           error: reviewError || null, audit: review?.audit || null,
         };
         updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FINAL INTERROGATION · ' + JSON.stringify(diagnostic) }]);
