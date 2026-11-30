@@ -842,9 +842,15 @@ export default function App() {
           ...work.filter((entry) => entry.paper || (
             entry.trade.orderId && (Number(entry.trade.fillCount) > 0 || Number(orderById.get(entry.trade.orderId)?.fill_count) > 0)
           )).map((entry) => ({ source: 'trade', trade: entry.trade, profile: entry.profile })),
-          ...underReviewRecords.map((record) => ({ source: 'record', trade: record, profile: monitoredProfiles.find((p) => p.id === record.seasonPieceId) || null })),
-          ...moneyLineMonitorRecords.filter((record) => !underReviewRecords.some((review) => review.id === record.id))
-            .map((record) => ({ source: 'record', trade: record, profile: monitoredProfiles.find((p) => p.id === record.seasonPieceId) || null })),
+          ...underReviewRecords.filter((record) =>
+            !isFinalScoreboardGame(record) &&
+            !['closed', 'resolved', 'settled', 'final', 'won', 'lost'].includes(String(marketByTicker.get(record.ticker)?.status || '').toLowerCase())
+          ).map((record) => ({ source: 'record', trade: record, profile: monitoredProfiles.find((p) => p.id === record.seasonPieceId) || null })),
+          ...moneyLineMonitorRecords.filter((record) =>
+            !underReviewRecords.some((review) => review.id === record.id) &&
+            !isFinalScoreboardGame(record) &&
+            !['closed', 'resolved', 'settled', 'final', 'won', 'lost'].includes(String(marketByTicker.get(record.ticker)?.status || '').toLowerCase())
+          ).map((record) => ({ source: 'record', trade: record, profile: monitoredProfiles.find((p) => p.id === record.seasonPieceId) || null })),
         ];
         for (const item of monitorItems) {
           if (cancelled) break;
