@@ -1597,7 +1597,7 @@ export default function App() {
       <div className="brand"><div className="brand-mark"><Activity size={21}/></div><div className="brand-text"><b>AngelicG Trader</b><small>THE RL SPORTS BOOK</small></div><button className="mobile-close" onClick={() => setSidebarOpen(false)}><X size={18}/></button></div>
       <nav>{groups.map(group => {
         const items = filtered.filter(n => n.group === group);
-        return items.length ? <div className="nav-group" key={group}><div className="nav-label">{group}</div>{items.map(item => { const Icon = item.icon; return <button key={item.label} className={`nav-item ${active === item.label ? 'active' : ''}`} disabled={autoPlayLock} onClick={() => {setActive(item.label);setSidebarOpen(false);}}><Icon size={17}/><span>{item.label}</span>{active === item.label && <span className="active-bar"/>}</button>; })}</div> : null;
+        return items.length ? <div className="nav-group" key={group}><div className="nav-label">{group}</div>{items.map(item => { const Icon = item.icon; return <button key={item.label} className={`nav-item ${active === item.label ? 'active' : ''}`} disabled={autoPlayLock} onClick={() => { handleWorkspaceNavigation(item.label); }}><Icon size={17}/><span>{item.label}</span>{active === item.label && <span className="active-bar"/>}</button>; })}</div> : null;
       })}</nav>
       <div className="sidebar-bottom">
         <div className={`mode-card ${paperMode ? '' : 'live'}`}>
