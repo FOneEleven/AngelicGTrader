@@ -44,12 +44,14 @@ function formatLocalEventTime(value) {
   });
 }
 
-function estimatedCashOutDiff(trade) {
-  const stake = Number(trade.stake ?? trade.allocation ?? 0);
-  const entryPayout = Number(trade.payoutMultiple);
-  const currentPayout = Number(trade.buyoutPayoutMultiple);
-  if (!(stake > 0) || !(entryPayout > 0) || !(currentPayout > 0)) return null;
-  return stake * (entryPayout / currentPayout - 1);
+function getPiecePositionValue(trades) {
+  const committed = trades.filter(isPendingCommittedTrade);
+  if (!committed.length) return null;
+  return committed.reduce((sum, trade) => {
+    const stake = Math.max(0, Number(trade.stake ?? trade.allocation ?? 0));
+    const value = Number(trade.buyoutPositionValue);
+    return sum + (Number.isFinite(value) && value >= 0 ? value : stake);
+  }, 0);
 }
 
 function formatCashOutDiff(value) {
@@ -335,6 +337,8 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
           key={piece.id}
           profile={piece}
           earnings={piece.currentWorth}
+          positionValue={getPiecePositionValue(piece.trades)}
+          gameDay
           compact
           busy={busyId === piece.id}
           onUpdate={updatePiece}
@@ -352,7 +356,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
         // Uncommitted selections and ordinary open market/prediction records must
         // never appear as scheduled plays for a season piece.
         const matches = piece.trades.filter((trade) => trade.week === (piece.nextScheduledWeek || 'week1') && isPendingCommittedTrade(trade));
-        return <div className="game-day-schedule-piece" key={piece.id}><div><b>{piece.name}</b><small>{piece.nextScheduledWeek || 'week1'}</small></div>{matches.length ? matches.map((trade) => <div className="game-day-match" key={trade.id}><b>{trade.matchup}</b><span>{[trade.market, trade.side, trade.status, trade.buyoutArrow ? 'BUYOUT ' + trade.buyoutArrow : '', trade.buyoutSignal ? '! ' + String(trade.buyoutSignal).toUpperCase() + ' · ' + (trade.slowPaceExplanation || 'Pacing review pending') : '', ...formatScheduleTimes(trade)].filter(Boolean).join(' · ')}</span>{estimatedCashOutDiff(trade) != null && <strong className={estimatedCashOutDiff(trade) >= 0 ? 'game-day-cashout-positive' : 'game-day-cashout-negative'}>EST. CASH-OUT DIFF · {formatCashOutDiff(estimatedCashOutDiff(trade))}</strong>}{Number(trade.buyoutPayoutMultiple) > 0 && <small className="game-day-current-payout">CURRENT LINE · {Number(trade.buyoutPayoutMultiple).toFixed(2)}x</small>}</div>) : <span className="game-day-no-matches">No committed plays assigned to this piece for this week yet.</span>}</div>;
+        return <div className="game-day-schedule-piece" key={piece.id}><div><b>{piece.name}</b><small>{piece.nextScheduledWeek || 'week1'}</small></div>{matches.length ? matches.map((trade) => <div className="game-day-match" key={trade.id}><b>{trade.matchup}</b><span>{[trade.market, trade.side, trade.status, trade.buyoutArrow ? 'BUYOUT ' + trade.buyoutArrow : '', trade.buyoutSignal ? '! ' + String(trade.buyoutSignal).toUpperCase() + ' · ' + (trade.slowPaceExplanation || 'Pacing review pending') : '', ...formatScheduleTimes(trade)].filter(Boolean).join(' · ')}</span></div>) : <span className="game-day-no-matches">No committed plays assigned to this piece for this week yet.</span>}</div>;
       })}
       {!visiblePieces.some((p) => String(p.status || 'active').toLowerCase() === 'active') && <div className="empty-state"><Users size={22}/><b>No active pieces in this view</b></div>}
     </section>
