@@ -2087,3 +2087,30 @@ tr.row-mid td {
   .qualified-ladder-elapsed { white-space: normal; }
   .verdict-reason-disclosure { padding: 8px 9px; }
 }
+
+/* Dashboard record YES/NO side selector. */
+.record-side-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-size: 10px;
+  color: #8291a5;
+}
+.record-side-toggle .record-side-active {
+  color: #e8f2ff;
+  font-weight: 800;
+}
+.record-side-flip {
+  min-height: 24px;
+  padding: 3px 8px;
+  font-size: 9px;
+  line-height: 1;
+  border-color: rgba(116,158,198,.55);
+  color: #c6e4ff;
+}
+.record-side-flip:hover {
+  border-color: rgba(116,190,235,.9);
+  background: rgba(55,105,145,.22);
+}
