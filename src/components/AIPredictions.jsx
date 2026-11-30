@@ -704,6 +704,22 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             price: Math.round(ask * 100),
           });
           if (!updated) throw new Error('The review record could not be updated in metadata.');
+          const interrogation = review?.interrogation || {};
+          const diagnostic = {
+            mode: 'single-line', ticker: record.ticker, matchup: record.matchup || record.event || '',
+            line: record.line ?? record.marketLine ?? null, side, verdict,
+            baselineProbability: probability, finalProbability: finalProbabilityEvaluated ? finalProbability : null,
+            probabilityEvaluated: finalProbabilityEvaluated, ask, payoutMultiple: ask > 0 ? 1 / ask : null,
+            matchupGrade: interrogation.matchupGrade || null,
+            summary: interrogation.summary || interrogation.verdictReason || interrogation.reason || '',
+            reasoning: interrogation.reasoning || [], risks: interrogation.risks || [],
+            missingData: interrogation.missingData || [], scoreboard: interrogation.scoreboard || null,
+            injuryContext: interrogation.injuryContext || interrogation.injuryImpact || null,
+            opponentStrengthPercentile: interrogation.opponentStrengthPercentile ?? null,
+            motivationAdjustmentPoints: interrogation.motivationAdjustmentPoints ?? null,
+            audit: review?.audit || null,
+          };
+          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FINAL INTERROGATION · ' + JSON.stringify(diagnostic) }]);
           onActivity?.('SINGLE_LINE_ANALYSIS', record.ticker + ' ' + side + ' final-interrogated · verdict=' + verdict);
           setProgress('Final interrogation complete · ' + verdict + '. The individual line was updated; no ladder analysis or game selection was run.');
           setBatchStatus({ phase: 'complete', message: 'Only this line was final-interrogated and its probability was saved.', batch: 1, total: 1, ladders: 1, lines: 1 });
@@ -960,6 +976,23 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
         const probabilityEvaluated = review?.interrogation?.probabilityEvaluated === true;
         const reviewed = { ...candidate, finalVerdict: verdict, finalProbabilityYes: probabilityEvaluated ? finalProbability : null, finalProbabilityEvaluated: probabilityEvaluated, finalSideProbability: probabilityEvaluated ? sideProbability : null, finalEdge: probabilityEvaluated ? sideProbability - candidate.ask : null, finalInterrogation: review, finalInterrogatedAt: new Date().toISOString(), finalReviewError: reviewError };
         interrogatedCandidates.push(reviewed);
+        const interrogation = review?.interrogation || {};
+        const diagnostic = {
+          mode: 'qualification-scan', ticker: candidate.ticker, event: candidate.event || '',
+          team: candidate.team || '', opponent: stats?.opponent?.name || '', league: candidate.league,
+          line: candidate.line, side: candidate.side, verdict,
+          baselineProbability: candidate.probability, finalProbability: probabilityEvaluated ? finalProbability : null,
+          probabilityEvaluated, ask: candidate.ask, payoutMultiple: candidate.payoutMultiple,
+          matchupGrade: interrogation.matchupGrade || null,
+          summary: interrogation.summary || interrogation.verdictReason || interrogation.reason || '',
+          reasoning: interrogation.reasoning || [], risks: interrogation.risks || [],
+          missingData: interrogation.missingData || [], scoreboard: interrogation.scoreboard || null,
+          injuryContext: interrogation.injuryContext || interrogation.injuryImpact || null,
+          opponentStrengthPercentile: interrogation.opponentStrengthPercentile ?? null,
+          motivationAdjustmentPoints: interrogation.motivationAdjustmentPoints ?? null,
+          error: reviewError || null, audit: review?.audit || null,
+        };
+        updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FINAL INTERROGATION · ' + JSON.stringify(diagnostic) }]);
         try {
           await appendQualifiedCandidate(root, {
             id: 'qualified-' + seasonProfile.id + '-' + candidate.ticker + '-' + candidate.side + '-' + Date.now(),
