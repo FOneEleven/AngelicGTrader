@@ -2020,7 +2020,7 @@ export default function App() {
           <LiveMarketScanner dataFolder={dataFolder} onActivity={handleActivity} onNavigate={setActive} />
         )}
         {active === 'AI Predictions' && (
-          <AIPredictions dataFolder={dataFolder} onActivity={handleActivity} onNavigate={setActive} scanRequest={scanRequest} onQueueSelection={handleAddToPlayBox} onScanResolved={handleScanResolved} onAnalyzePiece={handleRunActivePieceAnalysis} onDashboardRecordSaved={handleDashboardRecordSaved} autoPlayActive={autoPlayLock} />
+          <AIPredictions dataFolder={dataFolder} onActivity={handleActivity} onNavigate={setActive} scanRequest={scanRequest} onQueueSelection={handleAddToPlayBox} onScanResolved={handleScanResolved} onAnalyzePiece={handleAnalyzePiece} onDashboardRecordSaved={handleDashboardRecordSaved} autoPlayActive={autoPlayLock} />
         )}
         {active === 'Prediction History' && (
           <PredictionHistory dataFolder={dataFolder} refreshKey={refreshKey} onQueueSelection={handleAddToPlayBox} onActivity={handleActivity} />
