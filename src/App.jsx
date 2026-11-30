@@ -1199,8 +1199,16 @@ export default function App() {
             ? (deltaPoints >= 6 ? 'alert' : 'warning') : '';
           const previousSignalAt = Date.parse(previous.lastSignalAt || '');
           const previousSignalFresh = Number.isFinite(previousSignalAt) && Date.now() - previousSignalAt < 2 * 60 * 60 * 1000;
+          const positionStake = Math.max(0, Number(trade.stake ?? trade.allocation ?? 0));
+          const entryPrice = Number(trade.price ?? (Number(trade.marketProbability) * 100)) / 100;
+          const positionValue = positionStake > 0 && entryPrice > 0
+            ? Math.round(positionStake * (buyoutQuote / entryPrice) * 100) / 100
+            : positionStake > 0 ? Math.round(positionStake * payoutMultiple * 100) / 100 : null;
           const updatedMetadata = {
             buyoutQuote, buyoutPayoutMultiple: payoutMultiple, buyoutChangePoints: changePoints,
+            buyoutPositionValue: positionValue,
+            buyoutPositionDiff: positionValue == null ? null : Math.round((positionValue - positionStake) * 100) / 100,
+            buyoutPositionCheckedAt: new Date().toISOString(),
             buyoutArrow: arrow, buyoutSignal: signal || (previousSignalFresh ? previous.lastSignal : ''),
             slowPaceExplanation: previousSignalFresh ? (previous.lastExplanation || 'Pacing review pending') : '',
             buyoutCheckedAt: new Date().toISOString(),
