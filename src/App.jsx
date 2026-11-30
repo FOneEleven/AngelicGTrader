@@ -297,6 +297,8 @@ function predictionRungs(record = {}) {
 
 function probabilityYesForRung(record = {}, rung = null) {
   const direct = probabilityFraction(
+    rung?.initialFinalProbabilityYes ??
+    rung?.finalProbabilityYes ??
     rung?.modelProbabilityYes ??
     rung?.modelAnalysis?.prediction?.probabilityYes ??
     record.finalProbabilityYes ??
@@ -320,7 +322,7 @@ function probabilityYesForRung(record = {}, rung = null) {
 }
 
 function finalTeamScoreForPrediction(record = {}) {
-  const saved = Number(record.resolvedTeamScore);
+  const saved = record.resolvedTeamScore == null || record.resolvedTeamScore === '' ? NaN : Number(record.resolvedTeamScore);
   if (Number.isFinite(saved)) return saved;
   const scoreboard = scoreboardForRecord(record);
   if (!scoreboard) return NaN;
