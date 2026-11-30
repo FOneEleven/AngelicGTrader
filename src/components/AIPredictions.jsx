@@ -501,10 +501,17 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             closeTime: p.closeTime || null,
             gameTime: p.occurrenceTime || p.gameTime || null,
           }));
-          const cachedRows = await Promise.all(marketsForLadder.map(async (market) => ({
-            market, cacheKey: analysisKey(market, stats),
-            cached: await getCachedAnalysis(root, analysisKey(market, stats)),
-          })));
+          const cachedRows = await Promise.all(marketsForLadder.map(async (market) => {
+            const cacheKey = analysisKey(market, stats);
+            const exactCached = await getCachedAnalysis(root, cacheKey);
+            // Metadata restore matches saved model outputs by stable ticker + line,
+            // while the write-through cache key also includes the current stats.
+            // Reuse that restored result when the exact stats-version key differs;
+            // otherwise a complete restored ladder is needlessly sent back to OpenAI.
+            const restored = analyses[market.ticker];
+            const cached = exactCached || (restored?.prediction ? { data: restored, cachedAt: null, restoredByTicker: true } : null);
+            return { market, cacheKey, cached };
+          }));
           const allCached = cachedRows.every((row) => !!row.cached?.data);
           if (allCached) {
             setBatchStatus({ phase: 'analysis-cache', message: 'Loaded the complete saved model ladder for ' + p.team + ' from metadata; no OpenAI request needed.', batch: 0, total: 0, ladders: 1, lines: marketsForLadder.length });
