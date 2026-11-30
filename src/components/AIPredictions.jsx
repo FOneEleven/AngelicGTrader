@@ -1395,8 +1395,11 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
               type="button"
               className="secondary-btn"
               style={{width:'100%',marginTop:12,justifyContent:'center'}}
-              disabled={!seasonProfile || seasonProfile.activePlayer === false || busy || !predictions.length}
-              onClick={() => onStartWeek?.(seasonProfile)}
+              disabled={!seasonProfile || seasonProfile.activePlayer === false || autoPlayActive}
+              onClick={() => {
+                const selectedProfile = seasonProfiles.find((profile) => profile.id === selectedPieceId) || seasonProfile;
+                if (selectedProfile) onStartWeek?.(selectedProfile);
+              }}
             >Start Next Week</button>
           </div>
           <div className="notice" role="status" aria-live="polite" style={{display:'block',minWidth:0,minHeight:138,boxSizing:'border-box',overflow:'visible',position:'relative'}}>
