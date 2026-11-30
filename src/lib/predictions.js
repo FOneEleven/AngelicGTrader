@@ -55,17 +55,39 @@ export function computePredictions(markets, opts = {}) {
     return asks.some((ask) => Number.isFinite(ask) && ask > 0 && ask < 1 && (1 / ask) >= 1.03 && (1 / ask) <= 1.20);
   }).map((m) => ({ ...m, marketType: 'moneyline', league: String(m.ticker).match(/^KX(NFL|NBA|MLB)GAME-/)?.[1] || null }));
 
-  const teamTotals = markets.filter((m) => {
-    if (!TEAM_TOTAL.test(m.ticker || '')) return false;
+  const omittedByLadder = new Map();
+  const teamTotals = [];
+  const seenTeamTotalTickers = new Set();
+  for (const m of markets) {
+    if (!TEAM_TOTAL.test(m.ticker || '')) continue;
+    const line = parseLine(m.subtitle || m.title || '');
+    const team = teamName(m.subtitle || m.title || '');
+    const event = m.eventTicker || m.ticker;
+    const key = `${event}::${team || 'UNKNOWN TEAM'}`;
+    if (!omittedByLadder.has(key)) omittedByLadder.set(key, {
+      key, event, team: team || 'UNKNOWN TEAM', league: leagueOf(m.ticker),
+      omitted: [], eligible: [], ladderReason: '',
+    });
+    const group = omittedByLadder.get(key);
     const status = String(m.status || '').toLowerCase();
-    if ((status && !['open', 'active', 'unopened'].includes(status)) || m.isClosed === true) return false;
     const eventStart = resolveGameTime(m);
     const eventStartMs = eventStart ? Date.parse(eventStart) : NaN;
-    if (!Number.isFinite(eventStartMs) || eventStartMs <= now) return false;
     const marketClose = m.closeTime ? Date.parse(m.closeTime) : NaN;
-    if (Number.isFinite(marketClose) && marketClose <= now) return false;
-    return true;
-  });
+    let reason = '';
+    if (seenTeamTotalTickers.has(m.ticker)) reason = 'duplicate ticker';
+    else if (line == null) reason = 'could not parse team-total line';
+    else if ((status && !['open', 'active', 'unopened'].includes(status)) || m.isClosed === true) reason = 'market status is not eligible: ' + (status || (m.isClosed ? 'closed' : 'unknown'));
+    else if (!Number.isFinite(eventStartMs)) reason = 'missing or invalid occurrenceTime';
+    else if (eventStartMs <= now) reason = 'game already started';
+    else if (Number.isFinite(marketClose) && marketClose <= now) reason = 'market closeTime has passed';
+    if (m.ticker) seenTeamTotalTickers.add(m.ticker);
+    const entry = { ticker: m.ticker || '', line, status: status || '(blank)', occurrenceTime: eventStart || '', closeTime: m.closeTime || '', reason };
+    if (reason) group.omitted.push(entry);
+    else {
+      group.eligible.push(entry);
+      teamTotals.push(m);
+    }
+  }
 
   const ladders = new Map();
   for (const m of teamTotals) {
@@ -207,5 +229,11 @@ export function computePredictions(markets, opts = {}) {
     cliffCount: cliffRows.length,
     midCount: midRows.length,
     diagnostics,
+    omittedLadders: [...omittedByLadder.values()].filter((group) => group.omitted.length || group.ladderReason).map((group) => {
+      const failed = diagnostics.find((item) => item.key === group.key);
+      const selected = [...cliffRows, ...midRows].some((item) => item.key === group.key);
+      const ladderReason = failed?.reason || (selected ? '' : '');
+      return { ...group, ladderReason, omittedCount: group.omitted.length };
+    }),
   };
 }
