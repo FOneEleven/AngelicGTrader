@@ -204,6 +204,45 @@ export async function appendTrade(root, season, week, trade) {
 }
 
 // Remove a record from every season/week file and the canonical Dashboard index.
+// Permanently remove one season piece and data explicitly owned by that piece.
+export async function deleteSeasonPiece(root, profileId) {
+  if (!root || !profileId) throw new Error('A data folder and season-piece ID are required.');
+  const profiles = await listSeasonProfiles(root);
+  const profile = profiles.find((item) => item.id === profileId);
+  if (!profile) throw new Error('Season piece not found: ' + profileId);
+
+  // Remove only trade rows explicitly attributed to this piece. Shared grouped
+  // Kalshi orders are preserved; deleting a piece never cancels a live order.
+  const ownedTrades = await readSeasonTrades(root, profile);
+  for (const trade of ownedTrades) await deleteTrade(root, trade.id);
+
+  const metaDir = await root.getDirectoryHandle(META, { create: true });
+  const recordsText = await readText(metaDir, 'records.txt');
+  if (recordsText) {
+    const kept = recordsText.split('\\n').filter((line) => {
+      if (!line || line.startsWith('#')) return true;
+      const columns = line.split('\\t');
+      try { return JSON.parse(columns[10] || '{}').seasonPieceId !== profileId; }
+      catch { return true; }
+    });
+    await writeText(metaDir, 'records.txt', kept.join('\\n'));
+  }
+
+  const staged = await readPlayBox(root);
+  await writePlayBox(root, staged.filter((item) =>
+    item?.seasonPieceId !== profileId && item?.profileId !== profileId
+  ));
+
+  await writeText(metaDir, SEASON_PROFILES_FILE, JSON.stringify(
+    profiles.filter((item) => item.id !== profileId), null, 2
+  ) + '\\n');
+
+  // A season folder belongs to exactly one season piece.
+  await root.removeEntry(SEASON_PREFIX + profile.season, { recursive: true });
+  await appendActivity(root, 'PIECE_DELETED', profile.name + ' and its associated season data deleted');
+  return profile;
+}
+
 export async function deleteTrade(root, tradeId) {
   if (!tradeId) return false;
   let removed = false;
