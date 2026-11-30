@@ -100,38 +100,41 @@ function recordGameKey(record = {}) {
   const day = Number.isFinite(time) ? new Date(time).toISOString().slice(0, 10) : '';
   return [String(record.league || '').toUpperCase(), teams.join('|'), day].join('|');
 }
-function dashboardEventStatus(item = {}, now = Date.now()) {
+function normalizedScoreboardStatus(value) {
+  return String(value || '').trim().toUpperCase().replace(/[ -]+/g, '_');
+}
+function scoreboardStatusCandidates(item = {}) {
   const scoreboard = scoreboardForRecord(item);
-  const candidates = [
+  return [
     item.scoreboardStatus, scoreboard?.status, scoreboard?.statusName, scoreboard?.statusDetail,
     item.finalInterrogation?.scoreboard?.status, item.finalInterrogation?.interrogation?.scoreboard?.status,
     item.finalInterrogation?.audit?.scoreboardStatus, item.interrogation?.scoreboard?.status,
     item.audit?.scoreboardStatus, item.metadata?.scoreboardStatus, item.metadata?.scoreboard?.status,
     item.resolutionDetails?.scoreboard?.status, item.resolutionDetails?.audit?.scoreboardStatus,
     item.finalReview?.scoreboard?.status,
-  ].map((value) => String(value || '').trim().toUpperCase()).filter(Boolean);
-  if (candidates.some((value) => /FINAL|COMPLETED|STATUS_FINAL|STATUS_FULL_TIME/.test(value))) return 'FINAL';
-  if (candidates.some((value) => /IN_PROGRESS|IN PROGRESS|LIVE|STATUS_IN|HALFTIME|END_PERIOD|DELAYED/.test(value))) return 'LIVE';
-  if (candidates.some((value) => /PRE|SCHEDULED|UPCOMING|STATUS_SCHEDULED/.test(value))) return 'UPCOMING EVENT';
-  const start = Date.parse(item.gameTime || item.occurrenceTime || item.eventStartTime || item.eventTime || '');
-  return Number.isFinite(start) && start <= now ? 'LIVE' : 'UPCOMING EVENT';
+  ].map(normalizedScoreboardStatus).filter(Boolean);
+}
+function dashboardEventStatus(item = {}) {
+  const candidates = scoreboardStatusCandidates(item);
+  if (candidates.some((value) => /(^|_)(FINAL|COMPLETED|FULL_TIME|GAME_OVER|STATUS_FINAL)(_|$)/.test(value))) return 'FINAL';
+  if (candidates.some((value) => /IN_PROGRESS|LIVE|HALFTIME|END_PERIOD|DELAYED/.test(value))) return 'LIVE';
+  // A past scheduled timestamp does not prove that a game is live. Only an
+  // explicit live scoreboard state may produce the LIVE badge.
+  return 'UPCOMING EVENT';
 }
 function isFinalScoreboardGame(item = {}) {
-  const candidates = [
-    item.scoreboardStatus, item.scoreboard?.status,
-    item.finalInterrogation?.scoreboard?.status,
-    item.finalInterrogation?.interrogation?.scoreboard?.status,
-    item.interrogation?.scoreboard?.status,
-    item.finalInterrogation?.audit?.scoreboardStatus,
-    item.interrogation?.scoreboard?.status,
-    item.audit?.scoreboardStatus,
-    item.metadata?.scoreboardStatus,
-    item.metadata?.scoreboard?.status,
-    item.resolutionDetails?.scoreboard?.status,
-    item.resolutionDetails?.audit?.scoreboardStatus,
-    item.finalReview?.scoreboard?.status,
-  ];
-  return candidates.some((value) => String(value || '').trim().toUpperCase() === 'FINAL') || String(item.status || '').trim().toLowerCase() === 'final' || String(item.resolutionStatus || '').trim().toLowerCase() === 'resolved';
+  const candidates = scoreboardStatusCandidates(item);
+  const status = normalizedScoreboardStatus(item.status);
+  const resolution = normalizedScoreboardStatus(item.resolutionStatus);
+  return candidates.some((value) => /(^|_)(FINAL|COMPLETED|FULL_TIME|GAME_OVER|STATUS_FINAL)(_|$)/.test(value)) ||
+    ['FINAL', 'COMPLETED', 'FULL_TIME', 'GAME_OVER'].includes(status) ||
+    ['RESOLVED', 'FINAL'].includes(resolution) ||
+    String(item.outcome || '').trim().toLowerCase() === 'final';
+}
+function scheduledMatchTime(item = {}) {
+  return item.gameTime || item.occurrenceTime || item.eventStartTime || item.eventTime ||
+    item.gameStartTime || item.startTime || item.scheduledStart || item.commenceTime ||
+    item.closeTime || item.expectedExpiration || null;
 }
 
 function expectedResolutionBucket(record = {}) {
@@ -299,10 +302,12 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
         const upcoming = pieceEntries.flatMap((entry) => {
           const profile = entry.profile;
           const trades = entry.committedTrades.filter((trade) => !isFinalScoreboardGame(trade)).map((trade) => ({ ...trade, profileName: profile.name }));
-          const selected = (profile.selectedLines || []).filter((line) => line?.ticker && !isFinalScoreboardGame(line)).map((line) => ({ ...line, id: 'selected-' + profile.id + '-' + line.ticker, profileId: profile.id, profileName: profile.name, gameTime: line.gameTime || line.occurrenceTime || line.eventTime || null, status: line.playBoxStatus === 'committed' ? 'Committed' : 'Selected' }));
+          const selected = (profile.selectedLines || []).filter((line) => line?.ticker && !isFinalScoreboardGame(line)).map((line) => ({ ...line, id: 'selected-' + profile.id + '-' + line.ticker, profileId: profile.id, profileName: profile.name, gameTime: scheduledMatchTime(line), status: line.playBoxStatus === 'committed' ? 'Committed' : 'Selected' }));
           return [...trades, ...selected];
-        }).filter((match) => { const time = Date.parse(match.gameTime || match.occurrenceTime || match.eventTime || ''); return Number.isFinite(time) && time >= Date.now(); })
-          .sort((a, b) => Date.parse(a.gameTime || a.occurrenceTime || a.eventTime) - Date.parse(b.gameTime || b.occurrenceTime || b.eventTime));
+        }).map((match) => ({ ...match, gameTime: scheduledMatchTime(match) }))
+          // No arbitrary four-hour horizon: include every future selected or committed match.
+          .filter((match) => { const time = Date.parse(match.gameTime || ''); return Number.isFinite(time) && time >= Date.now(); })
+          .sort((a, b) => Date.parse(a.gameTime) - Date.parse(b.gameTime));
         setUpcomingMatches(upcoming);
       }
       if (!cancelled) {
