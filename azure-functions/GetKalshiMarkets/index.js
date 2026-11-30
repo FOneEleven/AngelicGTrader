@@ -147,9 +147,11 @@ async function fetchScoreEvents(game) {
 }
 async function resolveGameScore(game) {
   const team = String(game.team || '').trim(), opponent = String(game.opponent || '').trim();
-  const line = Number(game.line), side = String(game.side || '').toUpperCase();
-  if (!team || !Number.isFinite(line) || !['YES','NO'].includes(side))
-    return { ticker:game.ticker, verified:false, status:'UNKNOWN', error:'Missing team, numeric line, or YES/NO side.' };
+  const isMoneyline = String(game.marketType || '').toLowerCase() === 'moneyline-record' || String(game.marketType || '').toLowerCase() === 'moneyline';
+  const line = game.line == null || game.line === '' ? NaN : Number(game.line);
+  const side = String(game.side || 'YES').toUpperCase();
+  if (!team || (!isMoneyline && !Number.isFinite(line)) || !['YES','NO'].includes(side))
+    return { ticker:game.ticker, verified:false, status:'UNKNOWN', error:'Missing team, numeric line for team-total, or YES/NO side.' };
   const events = await fetchScoreEvents(game);
   const tickerDate = tickerScoreboardDate(game);
   const matches = events.filter((event) => {
@@ -167,6 +169,12 @@ async function resolveGameScore(game) {
   const opponentScore = teamIsHome ? event.awayScore : event.homeScore;
   if (event.status !== 'FINAL' || !Number.isFinite(teamScore))
     return { ticker:game.ticker, verified:true, status:event.status, event, teamScore, opponentScore, line, side, resolved:false };
+  if (isMoneyline) {
+    const actualYes = teamScore > opponentScore;
+    const won = side === 'YES' ? actualYes : teamScore < opponentScore;
+    return { ticker:game.ticker, verified:true, status:'FINAL', event, team, opponent, teamScore, opponentScore, line:null, side, actualYes, won, resolved:true,
+      comparison:teamScore+' '+(actualYes ? '>' : '<')+' '+opponentScore+'; '+side+' '+(won ? 'WON' : 'LOST') };
+  }
   const actualYes = teamScore > line, won = side === 'YES' ? actualYes : !actualYes;
   return { ticker:game.ticker, verified:true, status:'FINAL', event, team, opponent, teamScore, opponentScore, line, side, actualYes, won, resolved:true,
     comparison:teamScore+' '+(actualYes ? '>' : '<=')+' '+line+'; '+side+' '+(won ? 'WON' : 'LOST') };
