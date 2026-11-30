@@ -716,6 +716,9 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           const updated = await updateQualifiedCandidate(root, record.id, {
             finalVerdict: verdict, finalProbabilityYes: finalProbabilityEvaluated ? finalProbability : null,
             finalProbabilityEvaluated,
+            initialFinalProbabilityYes: record.initialFinalProbabilityYes ?? (finalProbabilityEvaluated ? finalProbability : null),
+            initialFinalSideProbability: record.initialFinalSideProbability ?? (finalProbabilityEvaluated ? finalSideProbability : null),
+            initialProbabilityCapturedAt: record.initialProbabilityCapturedAt || (finalProbabilityEvaluated ? analyzedAt : null),
             finalSideProbability: finalProbabilityEvaluated ? finalSideProbability : null,
             finalEdge: finalProbabilityEvaluated ? finalSideProbability - ask : null,
             finalInterrogation: review, finalInterrogatedAt: analyzedAt,
