@@ -118,9 +118,13 @@ function dashboardEventStatus(item = {}) {
   const candidates = scoreboardStatusCandidates(item);
   if (candidates.some((value) => /(^|_)(FINAL|COMPLETED|FULL_TIME|GAME_OVER|STATUS_FINAL)(_|$)/.test(value))) return 'FINAL';
   if (candidates.some((value) => /IN_PROGRESS|LIVE|HALFTIME|END_PERIOD|DELAYED/.test(value))) return 'LIVE';
-  // A past scheduled timestamp does not prove that a game is live. Only an
-  // explicit live scoreboard state may produce the LIVE badge.
-  return 'UPCOMING EVENT';
+  if (candidates.some((value) => /UNKNOWN|UNVERIFIED|NOT_FOUND|UNAVAILABLE/.test(value)) ||
+      scoreboardForRecord(item)?.verified === false ||
+      item.finalInterrogation?.interrogation?.scoreboard?.verified === false) return 'UNVERIFIED';
+  const scheduled = Date.parse(scheduledMatchTime(item) || '');
+  // A future timestamp can identify a scheduled event, but an old timestamp
+  // without a verified scoreboard must never be presented as LIVE.
+  return Number.isFinite(scheduled) && scheduled > Date.now() ? 'UPCOMING EVENT' : 'UNVERIFIED';
 }
 function isFinalScoreboardGame(item = {}) {
   const candidates = scoreboardStatusCandidates(item);
@@ -313,7 +317,11 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       if (!cancelled) {
         setRecords(all.filter((item) => !['dashboard-record', 'play-box'].includes(item.source) && !isFinalScoreboardGame(item)).map((item) => {
           const analyzedAt = finalInterrogationTimestamp(item);
-          const stale = item.isQualifiedCandidate === true && (analyzedAt == null || Date.now() - analyzedAt >= 2 * 60 * 60 * 1000);
+          const scoreboard = scoreboardForRecord(item);
+          const scoreboardUnverified = scoreboard?.verified === false ||
+            normalizedScoreboardStatus(scoreboard?.status) === 'UNKNOWN';
+          const stale = item.isQualifiedCandidate === true &&
+            (analyzedAt == null || Date.now() - analyzedAt >= 2 * 60 * 60 * 1000 || scoreboardUnverified);
           return { ...item, analysisBlocked: stale };
         }));
       }
@@ -355,7 +363,10 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     const timer = window.setInterval(() => setRecords((old) => old.map((item) => {
       if (!item.isQualifiedCandidate) return item;
       const analyzedAt = finalInterrogationTimestamp(item);
-      const stale = analyzedAt == null || Date.now() - analyzedAt >= 2 * 60 * 60 * 1000;
+      const scoreboard = scoreboardForRecord(item);
+      const scoreboardUnverified = scoreboard?.verified === false ||
+        normalizedScoreboardStatus(scoreboard?.status) === 'UNKNOWN';
+      const stale = analyzedAt == null || Date.now() - analyzedAt >= 2 * 60 * 60 * 1000 || scoreboardUnverified;
       return { ...item, analysisBlocked: stale };
     })), 15000);
     return () => window.clearInterval(timer);
@@ -432,9 +443,10 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     const selectedAsk = selectedAskRaw != null && Number.isFinite(Number(selectedAskRaw)) ? Number(selectedAskRaw) : null;
     const savedRungProbabilityRaw = selectedRung?.modelAnalysis?.prediction?.probabilityYes ?? selectedRung?.modelProbabilityYes;
     const savedRungProbabilityYes = savedRungProbabilityRaw == null ? NaN : Number(savedRungProbabilityRaw);
-    const rungProbability = Number.isFinite(savedRungProbabilityYes)
+    const rungProbability = Number.isFinite(savedRungProbabilityYes) && savedRungProbabilityYes > 0 && savedRungProbabilityYes <= 1
       ? (String(r.side || 'YES').toUpperCase() === 'NO' ? 1 - savedRungProbabilityYes : savedRungProbabilityYes)
-      : selectedRung?.sideProbability != null ? Number(selectedRung.sideProbability) : null;
+      : selectedRung?.sideProbability != null && Number(selectedRung.sideProbability) > 0 && Number(selectedRung.sideProbability) <= 1
+        ? Number(selectedRung.sideProbability) : null;
     const savedFinalProbabilityRaw = isOriginalRung && r.finalSideProbability != null
       ? Number(r.finalSideProbability)
       : NaN;
@@ -449,12 +461,18 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     const storedRecordProbability = Number.isFinite(storedRecordProbabilityNumber)
       ? (storedRecordProbabilityNumber > 1 ? storedRecordProbabilityNumber / 100 : storedRecordProbabilityNumber)
       : null;
+    // A zero inserted as a missing-value default is not a measured model
+    // probability. Keep it unavailable unless Final Interrogation explicitly
+    // evaluated and saved a zero (handled above).
+    const usableStoredRecordProbability = storedRecordProbability != null &&
+      storedRecordProbability > 0 && storedRecordProbability <= 1
+      ? storedRecordProbability : null;
     const modelProbabilityValue = savedFinalProbability != null
       ? savedFinalProbability
       : rungProbability != null && Number.isFinite(rungProbability) && rungProbability >= 0 && rungProbability <= 1
         ? rungProbability
-        : storedRecordProbability != null && storedRecordProbability >= 0 && storedRecordProbability <= 1
-          ? storedRecordProbability
+         : usableStoredRecordProbability != null
+          ? usableStoredRecordProbability
           : null;
     const displayRecord = {
       ...r,
