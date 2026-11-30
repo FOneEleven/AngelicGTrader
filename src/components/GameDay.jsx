@@ -44,11 +44,27 @@ function formatLocalEventTime(value) {
   });
 }
 
-function getPiecePositionValue(trades) {
+function getPiecePositionValue(trades, marketByTicker = new Map()) {
   const committed = trades.filter(isPendingCommittedTrade);
-  const valued = committed.filter((trade) => Number.isFinite(Number(trade.buyoutPositionValue)) && Number(trade.buyoutPositionValue) >= 0);
-  if (!valued.length) return null;
-  return valued.reduce((sum, trade) => sum + Number(trade.buyoutPositionValue), 0);
+  const values = committed.map((trade) => {
+    const stored = trade.buyoutPositionValue;
+    if (stored !== null && stored !== undefined && stored !== '' && Number.isFinite(Number(stored)) && Number(stored) >= 0) {
+      return Number(stored);
+    }
+    const market = marketByTicker.get(String(trade.ticker || ''));
+    const side = String(trade.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
+    const bid = Number(side === 'NO' ? market?.noBid : market?.yesBid);
+    if (!Number.isFinite(bid) || bid <= 0) return null;
+    if (trade.paper === true) {
+      const stake = Math.max(0, Number(trade.stake ?? trade.allocation ?? 0));
+      const entryPrice = Number(trade.price ?? (Number(trade.marketProbability) * 100)) / 100;
+      return stake > 0 && entryPrice > 0 ? Math.round((stake / entryPrice) * bid * 100) / 100 : null;
+    }
+    const contracts = Number(trade.buyoutMaxPayout);
+    return Number.isFinite(contracts) && contracts > 0 ? Math.round(contracts * bid * 100) / 100 : null;
+  });
+  const valued = values.filter((value) => value !== null);
+  return valued.length ? Math.round(valued.reduce((sum, value) => sum + value, 0) * 100) / 100 : null;
 }
 function getPieceMaxPayout(trades) {
   return trades.filter(isPendingCommittedTrade).reduce((sum, trade) => {
@@ -113,6 +129,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
   const root = dataFolder?.handle;
   const [profiles, setProfiles] = useState([]);
   const [tradesByPiece, setTradesByPiece] = useState({});
+  const [marketsByTicker, setMarketsByTicker] = useState({});
   const [filter, setFilter] = useState('active');
   const [hiddenIds, setHiddenIds] = useState([]);
   const [error, setError] = useState('');
@@ -127,6 +144,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
       setInactivePieces(await readInactivePieces(root));
       const { markets: cachedMarkets } = await readMarketCache(root);
       const marketByTicker = new Map(cachedMarkets.map((market) => [market.ticker, market]));
+      setMarketsByTicker(Object.fromEntries(marketByTicker));
       const enrichTimes = (record) => {
         const market = marketByTicker.get(record?.ticker);
         if (!market) return record;
@@ -262,10 +280,16 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
       running = true;
       try {
         const latestProfiles = await listSeasonProfiles(root);
-        const entries = await Promise.all(latestProfiles.map(async (profile) => [
-          profile.id, await readSeasonTrades(root, profile),
-        ]));
-        if (!cancelled) setTradesByPiece(Object.fromEntries(entries));
+        const [entries, marketCache] = await Promise.all([
+          Promise.all(latestProfiles.map(async (profile) => [
+            profile.id, await readSeasonTrades(root, profile),
+          ])),
+          readMarketCache(root),
+        ]);
+        if (!cancelled) {
+          setTradesByPiece(Object.fromEntries(entries));
+          setMarketsByTicker(Object.fromEntries((marketCache.markets || []).map((market) => [market.ticker, market])));
+        }
       } catch (error) {
         console.warn('Game Day cash-out monitor refresh failed:', error);
       } finally {
@@ -340,7 +364,8 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
           key={piece.id}
           profile={piece}
           earnings={piece.currentWorth}
-          positionValue={getPiecePositionValue(piece.trades)}
+          positionValue={getPiecePositionValue(piece.trades, new Map(Object.entries(marketsByTicker)))}
+          hasPosition={piece.trades.some(isPendingCommittedTrade)}
           maxPayout={getPieceMaxPayout(piece.trades)}
           gameDay
           compact
