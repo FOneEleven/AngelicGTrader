@@ -344,7 +344,7 @@ async function fetchStartingQbContext(event, selectedTeam, opponentTeam) {
   const summary = summaryResult.status === 'fulfilled' ? summaryResult.value : null;
   const injuryFeed = injuryResult.status === 'fulfilled' ? injuryResult.value : null;
   const groups = Array.isArray(injuryFeed?.injuries) ? injuryFeed.injuries : [];
-  const relevantTeams = groups.filter((group) => {
+  const relevantTeams = await Promise.all(groups.filter((group) => {
     const t = group.team || {};
     const groupNames = [t.displayName, t.shortDisplayName, t.name, t.abbreviation, t.location, t.nickname].filter(Boolean);
     return groupNames.some((groupName) =>
@@ -475,7 +475,7 @@ async function fetchNbaInjuryContext(event, selectedTeam, opponentTeam) {
     const t = group.team || group;
     const names = [t.displayName, t.shortDisplayName, t.name, t.abbreviation, t.location, t.nickname].filter(Boolean);
     return names.some((name) => eventNames.some((eventName) => namesMatch(name, eventName)));
-  }).map((group) => {
+  }).map(async (group) => {
     const t = group.team || group;
     const injuryItems = Array.isArray(group.injuries) ? group.injuries : Array.isArray(group.items) ? group.items : [];
     const players = await Promise.all(injuryItems.map(async (item) => {
@@ -505,7 +505,7 @@ async function fetchNbaInjuryContext(event, selectedTeam, opponentTeam) {
       confirmedOutCount: players.filter((p) => p.statusClass === 'OUT').length,
       weightedImpactPoints: Math.round(weightedImpactPoints * 100) / 100,
     };
-  });
+  }));
   const findTeam = (name) => relevantTeams.find((entry) => namesMatch(entry.team, name)) || null;
   return {
     available: !!feed,
