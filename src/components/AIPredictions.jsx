@@ -1196,9 +1196,13 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
     setSideByKey((old) => ({ ...old, [p.key]: side }));
     setSliderIdx((old) => { const next = { ...old }; delete next[p.key]; return next; });
   }
+  const recordingLaddersRef = useRef(new Set());
   async function recordPrediction(p) {
     if (!root) { setError('Connect a data folder first.'); return; }
     const line = p.lines[idxFor(p)], side = sideFor(p), analysis = analyses[line?.ticker];
+    const recordingKey = String(p.key || p.event || p.team || line?.ticker);
+    if (recordingLaddersRef.current.has(recordingKey)) return;
+    recordingLaddersRef.current.add(recordingKey);
     const probability = probabilityFor(analysis, side), ask = askFor(line, side);
     if (probability == null || ask == null) { setError('OpenAI analysis or executable ask is missing for this line.'); return; }
     setBusy(true); setError('');
@@ -1230,10 +1234,13 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       };
       await appendQualifiedCandidate(root, candidate);
       const saved = await readDashboardRecords(root);
+      if (!saved.some((item) => item.id === candidate.id && item.source === 'ai-prediction-record')) {
+        throw new Error('The ladder write completed but it is not visible in Dashboard records. Please try again.');
+      }
       setDashboardRecordIds(saved.filter((item) => item.source === 'ai-prediction-record').map((item) => item.id));
       onActivity?.('PREDICTION_RECORDED', side + ' ' + candidate.market + ' · ' + Math.round(probability * 100) + '% · saved to Dashboard');
     } catch (e) { setError(e.message || 'Could not record dashboard ladder'); }
-    finally { setBusy(false); }
+    finally { recordingLaddersRef.current.delete(recordingKey); setBusy(false); }
   }
 
   async function removePredictionRecord(p, line, side) {
