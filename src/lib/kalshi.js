@@ -2,7 +2,7 @@
 const BASE = 'https://angelicgtrader-dvhgf4dhc6hahqhs.westus3-01.azurewebsites.net/api/GetKalshiMarkets';
 
 export async function fetchSportsMarkets() {
-  const res = await fetch(BASE, { headers: { Accept: 'application/json' } });
+  const res = await fetch(BASE, { headers: { Accept: 'application/json' }, cache: 'no-store' });
   if (!res.ok) {
     const body = await res.text().catch(() => '');
     throw new Error(`Proxy ${res.status}: ${body.slice(0, 200)}`);
