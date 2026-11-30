@@ -378,9 +378,39 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
         const currentMarketByTicker = new Map((marketCache.markets || []).map((market) => [market.ticker, market]));
         committedTickers.forEach((ticker) => currentMarketByTicker.delete(ticker));
         freshMarkets.filter((market) => market?.ticker && !market.error).forEach((market) => currentMarketByTicker.set(market.ticker, market));
+        const resolvedProfileUpdates = [];
+        for (const profile of latestProfiles) {
+          const profileTrades = refreshedEntries.find(([profileId]) => profileId === profile.id)?.[1] || [];
+          const hasPending = profileTrades.some((trade) => isPendingCommittedTrade(trade, currentMarketByTicker));
+          const hasResolvedMatch = profileTrades.some((trade) =>
+            /^(FINAL|COMPLETED|FULL_TIME|GAME_OVER)$/i.test(String(trade.scoreboardStatus || trade.resolutionDetails?.scoreboard?.status || '')) ||
+            ['resolved', 'settled', 'final', 'determined'].includes(String(trade.resolutionStatus || trade.status || '').toLowerCase())
+          );
+          if (!hasPending && hasResolvedMatch && profile.selectedLines?.some((line) => line?.ticker && line.playBoxStatus === 'committed')) {
+            const updated = await updateSeasonProfile(root, profile.id, {
+              status: String(profile.status || '').toLowerCase() === 'reserve' ? 'reserve' : 'active',
+              activePlayer: true,
+              selectedLines: [],
+              selectionResolution: {
+                ...(profile.selectionResolution || {}),
+                status: 'resolved',
+                phase: 'committed-match-resolved',
+                resolvedAt: new Date().toISOString(),
+                week: profile.nextScheduledWeek || profile.selectedLines?.[0]?.week || 'week1',
+                selectedGames: 0,
+                message: 'The committed match is complete. The piece is no longer pending.',
+              },
+            });
+            resolvedProfileUpdates.push(updated);
+          }
+        }
         if (!cancelled) {
           setTradesByPiece(Object.fromEntries(refreshedEntries));
           setMarketsByTicker(Object.fromEntries(currentMarketByTicker));
+          if (resolvedProfileUpdates.length) {
+            const updatedById = new Map(resolvedProfileUpdates.map((profile) => [profile.id, profile]));
+            setProfiles((current) => current.map((profile) => updatedById.get(profile.id) || profile));
+          }
         }
       } catch (error) {
         console.warn('Game Day cash-out monitor refresh failed:', error);
