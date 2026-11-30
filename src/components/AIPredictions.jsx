@@ -7,7 +7,7 @@ import { computePredictions } from '../lib/predictions';
 import { fetchTeamStatistics } from '../lib/sportsStats';
 import { fetchMLBTeamStatistics } from '../lib/mlbStats';
 import { analyzeMarket, analyzeMarketBatch } from '../lib/analyzeMarket';
-import { teamStatsCacheKey, getCachedTeamStats, setCachedTeamStats } from '../lib/teamStatsCache';
+import { teamStatsCacheKey, getCachedTeamStats, readTeamStatsCache, setCachedTeamStats } from '../lib/teamStatsCache';
 import { getCachedAnalysis, readAnalysisCache, setCachedAnalysis } from '../lib/analysisCache';
 import { appendSystemLogs } from '../lib/systemLogs';
 import { finalInterrogateCandidate } from '../lib/finalInterrogation';
@@ -297,54 +297,54 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
   }, [markets, selectedEntries, seasonProfile?.strategy]);
   const predictionDatasetSignature = JSON.stringify({ predictions: predictions.map((p) => ({ key: p.key, event: p.event, opponent: eventOpponent(markets, p.event, p.team), gameTime: p.occurrenceTime || null, lines: p.lines.map((line) => [line.ticker, line.line, line.yesAsk, line.noAsk]), recommended: p.recommended?.ticker || null })) });
   
-  // Restore the completed ladder from the user's meta caches when returning to
-  // this page. This path is read-only: it never requests ESPN or AnalyzeMarket.
+  // Restore saved model outputs directly by ticker/rung. Opening this page is
+  // a read-only cache operation: missing statistics must not block a saved
+  // probability from being restored, and this path never calls ESPN/OpenAI.
   useEffect(() => {
     if (!root || !marketsLoaded || scanRequest?.requestId || !predictions.length) return undefined;
     let cancelled = false;
-    setBatchStatus({ phase: 'cache-read', message: 'Reading saved team statistics and completed model ladders from metadata. No new analysis request is being started.', batch: 0, total: 0, ladders: 0, lines: 0 });
+    setBatchStatus({ phase: 'cache-read', message: 'Reading saved model outputs and statistics from metadata. No new analysis request is being started.', batch: 0, total: predictions.length, ladders: 0, lines: 0 });
     setProgress('Restoring completed model analysis from metadata…');
+    setError('');
     (async () => {
-      const restoredStats = {};
-      const restoredAnalyses = {};
-      const savedAnalysisCache = await readAnalysisCache(root);
+      const [savedAnalysisCache, savedStatsCache] = await Promise.all([
+        readAnalysisCache(root),
+        readTeamStatsCache(root),
+      ]);
+      if (cancelled) return;
       const parsedAnalysisEntries = Object.entries(savedAnalysisCache).map(([key, entry]) => {
         try { return [JSON.parse(key), entry]; } catch { return [null, entry]; }
       });
+      const restoredStats = {};
+      const restoredAnalyses = {};
       const currentSeason = new Date().getFullYear();
-      for (const p of predictions) {
+
+      for (let index = 0; index < predictions.length; index += 1) {
+        if (cancelled) return;
+        const p = predictions[index];
+        setProgress('Restoring saved model analysis: ' + (index + 1) + ' / ' + predictions.length + ' ladders · ' + p.team);
         const league = leagueFor(p);
         const opponent = eventOpponent(markets, p.event, p.team);
-        if (!league || !opponent) continue;
         const gameTime = p.occurrenceTime || p.gameTime;
-        const params = { league, team: p.team, opponent, season: currentSeason, seasonType: '2' };
-        const statsKey = teamStatsCacheKey({ ...params, season: league === 'MLB' ? gameTime : currentSeason });
-        const statsEntry = await getCachedTeamStats(root, statsKey, Number.POSITIVE_INFINITY);
-        const stats = statsEntry?.data;
-        if (!stats?.team || stats.team.pointsPerGame == null || stats.opponent?.pointsAllowedPerGame == null) continue;
-        restoredStats[p.key] = stats;
+        if (league && opponent) {
+          const params = { league, team: p.team, opponent, season: currentSeason, seasonType: '2' };
+          const statsKey = teamStatsCacheKey({ ...params, season: league === 'MLB' ? gameTime : currentSeason });
+          const stats = savedStatsCache[statsKey]?.data;
+          if (stats?.team) restoredStats[p.key] = stats;
+        }
+
         for (const line of p.lines || []) {
-          const market = {
-            ticker: line.ticker,
-            title: p.team + ' over ' + line.line + (league === 'MLB' ? ' runs' : ' points'),
-            league, team: p.team, opponent: stats.opponent?.name || '',
-            line: line.line, yesAsk: line.yesAsk ?? null, noAsk: line.noAsk ?? null,
-            closeTime: p.closeTime || null,
-            gameTime: p.occurrenceTime || p.gameTime || null,
-          };
-          const exactKey = analysisKey(market, stats);
-          let cached = savedAnalysisCache[exactKey];
-          // Market asks can refresh independently of the completed model output.
-          // Reuse the saved prediction for the same ticker/line/statistics snapshot.
-          if (!cached?.data?.prediction) {
-            cached = parsedAnalysisEntries.find(([key, entry]) => key &&
-              key.ticker === market.ticker && Number(key.line) === Number(market.line) &&
-              key.statsFetchedAt === stats.fetchedAt && key.teamId === stats.team?.id &&
-              key.opponentId === stats.opponent?.id && entry?.data?.prediction)?.[1] || null;
-          }
-          if (cached?.data?.prediction) restoredAnalyses[line.ticker] = cached.data;
+          if (!line?.ticker) continue;
+          // The original cache key includes changing asks and statistics
+          // timestamps. Match the stable market identity first so refreshed
+          // quotes or a stats-cache key variation cannot hide a saved result.
+          const matching = parsedAnalysisEntries
+            .filter(([key, entry]) => key && key.ticker === line.ticker && Number(key.line) === Number(line.line) && entry?.data?.prediction)
+            .sort((a, b) => Date.parse(b[1]?.cachedAt || '') - Date.parse(a[1]?.cachedAt || ''));
+          if (matching.length) restoredAnalyses[line.ticker] = matching[0][1].data;
         }
       }
+
       if (cancelled) return;
       setStatsByKey(restoredStats);
       setAnalyses(restoredAnalyses);
@@ -355,28 +355,28 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       setBatchStatus({
         phase: restoredCount ? 'complete' : 'idle',
         message: restoredCount
-          ? 'Restored ' + restoredCount + ' analyzed ladder lines from metadata. No new analysis was started.'
-          : 'No saved ladder analysis was found in metadata for the current market snapshot.',
-        batch: 0, total: 0, ladders: 0, lines: restoredCount,
+          ? 'Restored ' + restoredCount + ' saved ladder-line model predictions from metadata. No new analysis was started.'
+          : 'Metadata restore finished: no saved model predictions matched the currently displayed market tickers.',
+        batch: predictions.length, total: predictions.length, ladders: Object.keys(restoredStats).length, lines: restoredCount,
       });
       setProgress('');
-      if (restoredCount) updateDebugEntries((old) => [...old, {
+      updateDebugEntries((old) => [...old, {
         time: new Date().toLocaleTimeString(),
-        message: 'METADATA RESTORE · loaded ' + restoredCount + ' analyzed ladder lines and ' + Object.keys(restoredStats).length + ' team-stat records · no network analysis requests made.'
+        message: 'METADATA RESTORE COMPLETE · ' + restoredCount + ' model lines restored · ' + Object.keys(restoredStats).length + ' statistics records restored · ' + predictions.length + ' ladders checked · no ESPN/OpenAI requests made.'
       }]);
     })().catch((error) => {
       if (!cancelled) {
         const message = error?.message || String(error);
         setBusy(false);
+        setStatsResolved(true);
         setProgress('');
-        setBatchStatus({ phase: 'error', message: 'Saved analysis restore failed: ' + message, batch: 0, total: 0, ladders: 0, lines: 0 });
-        setError('Saved analysis restore failed: ' + message);
+        setBatchStatus({ phase: 'error', message: 'Saved metadata restore failed: ' + message, batch: 0, total: predictions.length, ladders: 0, lines: 0 });
+        setError('Saved metadata restore failed: ' + message);
         updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'METADATA RESTORE FAILED · ' + message }]);
       }
     });
     return () => { cancelled = true; };
   }, [root, marketsLoaded, predictionDatasetSignature, seasonProfile?.id, scanRequest?.requestId]);
-
 
   useEffect(() => {
     if (!root || !seasonProfile || !marketsLoaded || !scanRequest?.requestId || scanRequest.profileId !== seasonProfile.id || scanRequest.mode === 'single-line') return;
