@@ -86,10 +86,10 @@ function scoreForRecordTeam(scoreboard, team, opponent) {
   const homeNames = [scoreboard?.homeTeam].flat().filter(Boolean).map(normalizedTeamName);
   const awayNames = [scoreboard?.awayTeam].flat().filter(Boolean).map(normalizedTeamName);
   const matches = (names, target) => { const key = normalizedTeamName(target); return !!key && names.some((name) => name === key || name.includes(key) || key.includes(name)); };
-  if (matches(homeNames, team)) return Number(scoreboard?.homeScore);
-  if (matches(awayNames, team)) return Number(scoreboard?.awayScore);
-  if (matches(homeNames, opponent)) return Number(scoreboard?.awayScore);
-  if (matches(awayNames, opponent)) return Number(scoreboard?.homeScore);
+  if (matches(homeNames, team)) return scoreboard?.homeScore == null ? NaN : Number(scoreboard.homeScore);
+  if (matches(awayNames, team)) return scoreboard?.awayScore == null ? NaN : Number(scoreboard.awayScore);
+  if (matches(homeNames, opponent)) return scoreboard?.awayScore == null ? NaN : Number(scoreboard.awayScore);
+  if (matches(awayNames, opponent)) return scoreboard?.homeScore == null ? NaN : Number(scoreboard.homeScore);
   return NaN;
 }
 function recordGameKey(record = {}) {
@@ -781,7 +781,7 @@ export default function App() {
         const historicalRecords = await readAllRecords(root);
         const scoreGamesByKey = new Map();
         for (const record of historicalRecords) {
-          if (!record.ticker || !record.team || !record.opponent || !record.league) continue;
+          if (!record.ticker || !record.team || !record.opponent || !record.league || ['WON', 'LOST'].includes(String(record.resolvedOutcome || '').toUpperCase())) continue;
           const key = recordGameKey(record);
           if (!scoreGamesByKey.has(key)) scoreGamesByKey.set(key, {
             ticker: record.ticker, league: record.league, team: record.team, opponent: record.opponent,
@@ -848,7 +848,7 @@ export default function App() {
             const line = Number(record.line);
             return { ...record, won, distance: Number.isFinite(line) ? Math.abs(record.score - line) : Infinity };
           });
-          const winners = evaluated.filter((record) => record.won && Number.isFinite(Number(record.initialFinalSideProbability)));
+          const winners = evaluated.filter((record) => record.won && record.initialFinalSideProbability != null && Number.isFinite(Number(record.initialFinalSideProbability)));
           winners.sort((left, right) => left.distance - right.distance || Number(right.initialFinalSideProbability) - Number(left.initialFinalSideProbability));
           const closestWinner = winners[0] || null;
           for (const record of evaluated) await updateQualifiedCandidate(root, record.id, {
