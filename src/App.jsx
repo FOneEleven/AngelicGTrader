@@ -417,8 +417,13 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       finalInterrogation: isOriginalRung ? r.finalInterrogation : null,
     };
     const price = Number(displayRecord.price);
-    const savedPayout = displayRecord.payoutMultiple != null && Number.isFinite(Number(displayRecord.payoutMultiple)) ? Number(displayRecord.payoutMultiple) : null;
-    const payout = savedPayout != null ? savedPayout.toFixed(2) + 'x' : price > 0 ? (100 / price).toFixed(2) + 'x' : '—';
+    // The currently selected side's executable ask is authoritative; never let a
+    // stale saved multiplier override a fresh rung quote.
+    const payout = selectedAsk != null && selectedAsk > 0
+      ? (1 / selectedAsk).toFixed(2) + 'x'
+      : price > 0 ? (100 / price).toFixed(2) + 'x' : '—';
+    const yesQuoteText = displayRecord.yesAsk != null ? Math.round(Number(displayRecord.yesAsk) * 100) + '¢' : '—';
+    const noQuoteText = displayRecord.noAsk != null ? Math.round(Number(displayRecord.noAsk) * 100) + '¢' : '—';
     const eligiblePieces = seasonProfiles.filter((p) =>
       p.activePlayer !== false &&
       String(p.status || 'active').toLowerCase() === 'active' &&
@@ -444,7 +449,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       {!r.isQualifiedCandidate && <td>{r.market}</td>}
       <td><span>{String(displayRecord.side || 'YES').toUpperCase()}</span></td>
       <td>{Number.isFinite(modelProbabilityValue) ? Math.round(modelProbabilityValue * 100) + '%' : '—'}</td>
-      <td>{displayRecord.price}¢</td><td>{payout}</td>
+      <td><span title="Current YES and NO asks">YES {yesQuoteText} · NO {noQuoteText}</span><small className="record-selected-price">Selected {displayRecord.side} · {displayRecord.price}¢</small></td><td>{payout}</td>
       <td><span className="status-pill">{displayRecord.isQualifiedCandidate ? (displayRecord.analysisBlocked ? 'BLOCKED · ANALYSIS STALE' : (displayRecord.finalVerdict || 'OPEN')) : (displayRecord.status || 'open')}</span></td>
       <td><div className="record-place-control">
         <select value={selectedId} onChange={(event) => setSelectedPieceByRecord((old) => ({ ...old, [r.id]: event.target.value }))}>
@@ -1049,8 +1054,8 @@ export default function App() {
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [dataFolder]);
 
-  // Money-Line Records have a lightweight quote monitor: refresh only the
-  // current payout multiple every 30 seconds. Do not rerun model analysis,
+  // Money-Line Records have a lightweight quote monitor: refresh both YES and NO
+  // asks/bids for each record’s selected ticker every 60 seconds. Do not rerun model analysis,
   // final interrogation, or any scoring/eligibility checks here.
   useEffect(() => {
     const root = dataFolder?.handle;
@@ -1079,11 +1084,25 @@ export default function App() {
           const market = marketByTicker.get(record.ticker);
           if (!market) continue;
           const side = String(record.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
-          const ask = Number(side === 'NO' ? market.noAsk : market.yesAsk);
-          if (!Number.isFinite(ask) || ask <= 0 || ask >= 1) continue;
-          const payoutMultiple = 1 / ask;
-          if (Math.abs(Number(record.payoutMultiple) - payoutMultiple) < 0.0001) continue;
-          await updateQualifiedCandidate(root, record.id, { payoutMultiple });
+          const yesAsk = Number(market.yesAsk);
+          const noAsk = Number(market.noAsk);
+          const selectedAsk = side === 'NO' ? noAsk : yesAsk;
+          if (!Number.isFinite(selectedAsk) || selectedAsk <= 0 || selectedAsk >= 1) continue;
+          const patch = {
+            yesAsk: Number.isFinite(yesAsk) && yesAsk > 0 && yesAsk < 1 ? yesAsk : record.yesAsk ?? null,
+            noAsk: Number.isFinite(noAsk) && noAsk > 0 && noAsk < 1 ? noAsk : record.noAsk ?? null,
+            yesBid: Number.isFinite(Number(market.yesBid)) ? Number(market.yesBid) : record.yesBid ?? null,
+            noBid: Number.isFinite(Number(market.noBid)) ? Number(market.noBid) : record.noBid ?? null,
+            quoteUpdatedAt: new Date().toISOString(),
+            price: Math.round(selectedAsk * 100),
+            marketProbability: selectedAsk,
+            payoutMultiple: 1 / selectedAsk,
+          };
+          const changed = ['yesAsk','noAsk','yesBid','noBid','price','payoutMultiple'].some((key) =>
+            patch[key] != null && Math.abs(Number(record[key]) - Number(patch[key])) > 0.0001
+          );
+          if (!changed) continue;
+          await updateQualifiedCandidate(root, record.id, patch);
           payoutChanged = true;
         }
         if (payoutChanged && !cancelled) setRefreshKey((value) => value + 1);
@@ -1094,7 +1113,7 @@ export default function App() {
       }
     };
     refreshMoneyLinePayouts();
-    const timer = window.setInterval(refreshMoneyLinePayouts, 30_000);
+    const timer = window.setInterval(refreshMoneyLinePayouts, 60_000);
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [dataFolder]);
 
