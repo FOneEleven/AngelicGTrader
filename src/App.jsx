@@ -98,6 +98,20 @@ function recordGameKey(record = {}) {
   const day = Number.isFinite(time) ? new Date(time).toISOString().slice(0, 10) : '';
   return [String(record.league || '').toUpperCase(), teams.join('|'), day].join('|');
 }
+function dashboardEventStatus(item = {}, now = Date.now()) {
+  const candidates = [
+    item.scoreboardStatus, item.scoreboard?.status,
+    item.finalInterrogation?.scoreboard?.status, item.finalInterrogation?.audit?.scoreboardStatus,
+    item.interrogation?.scoreboard?.status, item.audit?.scoreboardStatus,
+    item.metadata?.scoreboardStatus, item.metadata?.scoreboard?.status,
+    item.resolutionDetails?.scoreboard?.status, item.resolutionDetails?.audit?.scoreboardStatus,
+    item.finalReview?.scoreboard?.status,
+  ].map((value) => String(value || '').trim().toUpperCase()).filter(Boolean);
+  if (candidates.some((value) => /^(IN_PROGRESS|IN PROGRESS|LIVE|STATUS_IN_PROGRESS|STATUS_HALFTIME|HALFTIME|STATUS_END_PERIOD|END_PERIOD|DELAYED|STATUS_DELAYED)$/.test(value))) return 'LIVE';
+  if (candidates.some((value) => /^(PRE|SCHEDULED|UPCOMING|STATUS_SCHEDULED|STATUS_PRE)$/.test(value))) return 'UPCOMING EVENT';
+  const start = Date.parse(item.gameTime || item.occurrenceTime || item.eventStartTime || item.eventTime || '');
+  return Number.isFinite(start) && start <= now ? 'LIVE' : 'UPCOMING EVENT';
+}
 function isFinalScoreboardGame(item = {}) {
   const candidates = [
     item.scoreboardStatus, item.scoreboard?.status,
@@ -591,7 +605,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
                     <div className="qualified-ladder-controls">
                       <small className="qualified-ladder-elapsed" title={finalInterrogationTimestamp(first) == null ? 'No Final Interrogation timestamp saved' : new Date(finalInterrogationTimestamp(first)).toLocaleString()}>Last Final Interrogation · {formatElapsedSince(finalInterrogationTimestamp(first), dashboardClock)}</small>
                       <button className="secondary-btn qualified-ladder-update" disabled={!first.isQualifiedCandidate || !(sourcePiece || seasonProfiles.find((piece) => piece.activePlayer !== false))} onClick={() => onRunSingleLineAnalysis?.(sourcePiece || seasonProfiles.find((piece) => piece.activePlayer !== false), first)}><RefreshCw size={13}/> Update</button>
-                      <span className="status-pill">Qualified review ladder</span>
+                      <span className={`dashboard-event-status ${dashboardEventStatus(first, dashboardClock) === "LIVE" ? "is-live" : "is-upcoming"}`}>{dashboardEventStatus(first, dashboardClock)}</span><span className="status-pill">Qualified review ladder</span>
                     </div>
                   </div>
                   <div className="table-wrap"><table>
@@ -622,7 +636,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
           {moneyLineRecordsExpanded && (moneyLineRecords.length ? <div className="records-ladder-list" style={{display:'grid',gap:14}}>
             {bucketedMoneyLineLadders.map((bucket) => <React.Fragment key={'moneyline-' + bucket.key}>
               <section className="panel resolution-bucket-heading money-line-resolution-bucket"><div className="panel-heading"><div><h3>{bucket.label}</h3><p>{bucket.items.length} Money-Line record{bucket.items.length === 1 ? '' : 's'} · expected-resolution window</p></div><button className="secondary-btn" aria-expanded={!!moneyLineBucketExpanded[bucket.key]} onClick={() => setMoneyLineBucketExpanded((old) => ({ ...old, [bucket.key]: !old[bucket.key] }))}>{moneyLineBucketExpanded[bucket.key] ? 'Collapse bucket' : 'Expand bucket'}</button></div></section>
-              {moneyLineBucketExpanded[bucket.key] && <div className="resolution-bucket-scroll money-line-bucket-scroll">{bucket.items.map((ladder) => <section className="panel qualified-record-ladder" key={ladder.key} style={{padding:14}}><div className="panel-heading"><div><h3 style={{margin:0}}>{ladder.lines[0].matchup || ladder.lines[0].event || ladder.lines[0].market || 'Money-line matchup'}</h3><p>{ladder.lines.length} qualified money-line records</p></div></div>
+              {moneyLineBucketExpanded[bucket.key] && <div className="resolution-bucket-scroll money-line-bucket-scroll">{bucket.items.map((ladder) => <section className="panel qualified-record-ladder" key={ladder.key} style={{padding:14}}><div className="panel-heading"><div><h3 style={{margin:0}}>{ladder.lines[0].matchup || ladder.lines[0].event || ladder.lines[0].market || 'Money-line matchup'}</h3><p>{ladder.lines.length} qualified money-line records</p></div><span className={`dashboard-event-status ${dashboardEventStatus(ladder.lines[0], dashboardClock) === "LIVE" ? "is-live" : "is-upcoming"}`}>{dashboardEventStatus(ladder.lines[0], dashboardClock)}</span></div>
                 <div className="table-wrap"><table><thead><tr><th>LINE</th><th>SIDE</th><th>MODEL / FINAL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>VERDICT</th><th>PLACE BET</th><th>ACTION</th></tr></thead><tbody>{ladder.lines.map(renderRecordRow)}</tbody></table></div>
                 <details className="verdict-reason-disclosure"><summary>Display Reason</summary><div className="verdict-reason-scroll">{verdictReasonForRecord(ladder.lines[0])}</div></details>
               </section>)}</div>}
