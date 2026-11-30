@@ -968,7 +968,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
               const sideProbability = Number.isFinite(yesProbability)
                 ? (String(candidate.side).toUpperCase() === 'NO' ? 1 - yesProbability : yesProbability)
                 : null;
-              return { ...rung, modelProbabilityYes: Number.isFinite(yesProbability) ? yesProbability : null, sideProbability };
+              return { ...rung, modelProbabilityYes: Number.isFinite(yesProbability) ? yesProbability : null, sideProbability, modelAnalysis: rungAnalysis || null };
             }),
             price: candidate.ask * 100, probability: candidate.probability,
             marketProbability: candidate.ask, edge: candidate.edge,
