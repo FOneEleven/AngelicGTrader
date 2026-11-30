@@ -630,10 +630,20 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           const stats = statsEntry?.data;
           if (!stats?.team || !stats?.opponent) throw new Error('Current team and opponent statistics are not available for this matchup.');
           const side = String(record.side || 'YES').toUpperCase();
-          const storedProbability = Number(record.modelProbability ?? record.probability);
-          const probability = Number.isFinite(storedProbability)
-            ? (storedProbability > 1 ? storedProbability / 100 : storedProbability)
-            : null;
+          const savedRung = (record.ladderLines || []).find((item) => item.ticker === record.ticker);
+          const liveRungProbabilityYesRaw = analyses[line.ticker]?.prediction?.probabilityYes ??
+            savedRung?.modelAnalysis?.prediction?.probabilityYes ?? savedRung?.modelProbabilityYes;
+          const liveRungProbabilityYes = liveRungProbabilityYesRaw == null ? NaN : Number(liveRungProbabilityYesRaw);
+          const storedProbabilityRaw = record.modelProbability ?? record.probability;
+          const storedProbabilityNumber = storedProbabilityRaw == null ? NaN : Number(storedProbabilityRaw);
+          const storedProbability = Number.isFinite(storedProbabilityNumber)
+            ? (storedProbabilityNumber > 1 ? storedProbabilityNumber / 100 : storedProbabilityNumber)
+            : NaN;
+          const probability = Number.isFinite(liveRungProbabilityYes) && liveRungProbabilityYes >= 0 && liveRungProbabilityYes <= 1
+            ? (side === 'NO' ? 1 - liveRungProbabilityYes : liveRungProbabilityYes)
+            : Number.isFinite(storedProbability) && storedProbability >= 0 && storedProbability <= 1
+              ? storedProbability
+              : null;
           const storedPrice = Number(record.price);
           const ask = Number.isFinite(storedPrice) && storedPrice > 0
             ? storedPrice / 100
