@@ -286,6 +286,30 @@ app.http('KalshiAccount', {
         });
       }
 
+      if (body.action === 'positions') {
+        const positions = [];
+        let cursor = '';
+        let pageCount = 0;
+        do {
+          const query = new URLSearchParams({ limit: '1000' });
+          if (cursor) query.set('cursor', cursor);
+          const requestPath = PREFIX + '/portfolio/positions?' + query.toString();
+          const headers = signRequest(keyId, signingPem, 'GET', requestPath, setStage);
+          setStage('retrieve Kalshi portfolio positions');
+          const upstream = await fetch(host + requestPath, { method: 'GET', headers, signal: AbortSignal.timeout(20000) });
+          const payload = await upstream.json().catch(() => ({}));
+          if (!upstream.ok) return response(upstream.status === 401 ? 401 : 502, {
+            error: 'Kalshi portfolio positions request failed.',
+            kalshiStatus: upstream.status,
+            detail: payload?.error?.details || payload?.error?.message || null,
+          });
+          positions.push(...(Array.isArray(payload.market_positions) ? payload.market_positions : []));
+          cursor = payload.cursor || '';
+          pageCount += 1;
+        } while (cursor && pageCount < 50);
+        return response(200, { connected: true, environment, positions, truncated: !!cursor, updatedAt: new Date().toISOString() });
+      }
+
       if (body.action === 'history') {
         const allPages = [];
         const allFills = [];
