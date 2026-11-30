@@ -1409,8 +1409,8 @@ export default function App() {
         if (refreshedNotifications.length) setNotifications(refreshedNotifications);
 
         const scoreGames = work.map(({ trade }) => {
-          const marketTeam = String(trade.market || '').match(/^(.+?)\\s+(?:over|under)\\s+[\\d.]+/i)?.[1]?.trim() || '';
-          const marketLine = String(trade.market || '').match(/(?:over|under)\\s+([\\d.]+)/i)?.[1];
+          const marketTeam = String(trade.market || '').match(/^(.+?)\s+(?:over|under)\s+[\d.]+/i)?.[1]?.trim() || '';
+          const marketLine = String(trade.market || '').match(/(?:over|under)\s+([\d.]+)/i)?.[1];
           return {
             ticker: trade.ticker,
             league: trade.league || String(trade.ticker || '').match(/^KX(NFL|NBA|MLB)/i)?.[1] || '',
