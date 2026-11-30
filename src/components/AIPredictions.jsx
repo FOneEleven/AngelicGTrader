@@ -707,7 +707,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           onActivity?.('SINGLE_LINE_ANALYSIS', record.ticker + ' ' + side + ' final-interrogated · verdict=' + verdict);
           setProgress('Final interrogation complete · ' + verdict + '. The individual line was updated; no ladder analysis or game selection was run.');
           setBatchStatus({ phase: 'complete', message: 'Only this line was final-interrogated and its probability was saved.', batch: 1, total: 1, ladders: 1, lines: 1 });
-          finishScan({ profileId: seasonProfile.id, selected: false, reason: 'single-line-analysis-complete' });
+          finishScan({ profileId: seasonProfile.id, selected: false, targetRecordId: record.id, reason: 'single-line-analysis-complete' });
         } catch (error) {
           setError(error.message || 'Single-line final interrogation failed');
           setBatchStatus({ phase: 'error', message: error.message || 'Single-line final interrogation failed', batch: 0, total: 0, ladders: 0, lines: 0 });
