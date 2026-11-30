@@ -2144,3 +2144,13 @@ tr.row-mid td {
   background: rgba(35, 104, 158, .16);
   color: #a9d9ff;
 }
+.dashboard-event-status.is-final {
+  border-color: rgba(160, 160, 160, .45);
+  background: rgba(120, 120, 120, .14);
+  color: #c8c8c8;
+}
+.dashboard-event-status.is-unverified {
+  border-color: rgba(210, 166, 90, .5);
+  background: rgba(145, 105, 35, .16);
+  color: #e8c987;
+}
