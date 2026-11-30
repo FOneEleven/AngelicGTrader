@@ -1408,13 +1408,20 @@ export default function App() {
         const refreshedNotifications = await readNotifications(root);
         if (refreshedNotifications.length) setNotifications(refreshedNotifications);
 
-        const scoreGames = work.map(({ trade }) => ({
-          ticker: trade.ticker, league: trade.league,
-          team: trade.team, opponent: trade.opponent || inferredOpponentFromMatchup(trade),
-          line: trade.line, side: trade.side,
-          gameTime: trade.gameTime || trade.occurrenceTime || trade.eventTime ||
-            trade.resolutionDetails?.scoreboard?.eventStartTime || null,
-        }));
+        const scoreGames = work.map(({ trade }) => {
+          const marketTeam = String(trade.market || '').match(/^(.+?)\\s+(?:over|under)\\s+[\\d.]+/i)?.[1]?.trim() || '';
+          const marketLine = String(trade.market || '').match(/(?:over|under)\\s+([\\d.]+)/i)?.[1];
+          return {
+            ticker: trade.ticker,
+            league: trade.league || String(trade.ticker || '').match(/^KX(NFL|NBA|MLB)/i)?.[1] || '',
+            team: trade.team || marketTeam,
+            opponent: trade.opponent || inferredOpponentFromMatchup(trade),
+            line: trade.line ?? (marketLine ? Number(marketLine) : null),
+            side: trade.side,
+            gameTime: trade.gameTime || trade.occurrenceTime || trade.eventTime ||
+              trade.resolutionDetails?.scoreboard?.eventStartTime || null,
+          };
+        });
         const scoreByTicker = new Map();
         try {
           const scores = await fetchGameScoreResolutions(scoreGames);
