@@ -306,7 +306,8 @@ function compilePredictionProbabilityStats(records = []) {
       ].join('|');
       const key = side + '|' + (ticker || event);
       const timestamp = timestampMilliseconds(record.timestamp || record.updatedAt || record.resolvedAt) || 0;
-      const payoutMultiple = payoutForStat(record, rung, side);\n      const candidate = { side, probability, payoutMultiple, timestamp };
+      const payoutMultiple = payoutForStat(record, rung, side);
+      const candidate = { side, probability, payoutMultiple, timestamp };
       const previous = allPredictions.get(key);
       if (!previous || timestamp >= previous.timestamp) allPredictions.set(key, candidate);
 
@@ -331,11 +332,17 @@ function compilePredictionProbabilityStats(records = []) {
   const playedNo = averageFor(playedPredictions, 'NO');
   const totalYes = averageFor(allPredictions, 'YES');
   const totalNo = averageFor(allPredictions, 'NO');
+  const highestPlayedPayout = [...playedPredictions.values()]
+    .filter((entry) => Number.isFinite(entry.payoutMultiple) && entry.payoutMultiple > 0)
+    .sort((a, b) => b.payoutMultiple - a.payoutMultiple)[0] || null;
   return {
     playedYes: playedYes.value, playedNo: playedNo.value,
     playedYesCount: playedYes.count, playedNoCount: playedNo.count,
     totalYes: totalYes.value, totalNo: totalNo.value,
     totalYesCount: totalYes.count, totalNoCount: totalNo.count,
+    highestPlayedPayout: highestPlayedPayout?.payoutMultiple ?? null,
+    highestPlayedPayoutSide: highestPlayedPayout?.side ?? null,
+    highestPlayedPayoutProbability: highestPlayedPayout?.probability ?? null,
     totalCount: allPredictions.size,
   };
 }
