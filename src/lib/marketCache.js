@@ -89,6 +89,22 @@ export async function appendCacheBatch(root, markets) {
   return fetchedAt;
 }
 
+// Replace cached rows by exact ticker so the monitor's fresh quotes are visible
+// to Game Day without accumulating another duplicate row every monitor cycle.
+export async function upsertCacheMarkets(root, markets = []) {
+  if (!Array.isArray(markets) || !markets.length) return null;
+  const { markets: cached } = await readCache(root);
+  const byTicker = new Map(cached.filter((market) => market.ticker).map((market) => [market.ticker, market]));
+  const fetchedAt = new Date().toISOString();
+  for (const market of markets) {
+    if (!market?.ticker) continue;
+    byTicker.set(market.ticker, { ...market, fetchedAt });
+  }
+  const rows = [...byTicker.values()].map((market) => marketToRow(market, market.fetchedAt || fetchedAt)).join('\n') + '\n';
+  await writeText(root, HEADER + rows);
+  return fetchedAt;
+}
+
 export async function clearCache(root) {
   await writeText(root, HEADER);
 }
