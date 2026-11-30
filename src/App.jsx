@@ -18,7 +18,7 @@ import SeasonPieceEntry from './components/SeasonPieceEntry';
 import { readSettings, writeSettings, readDashboardRecords, readAllRecords, deleteTrade, listSeasonProfiles, updateSeasonProfile, advanceSeasonWeek, readSeasonTrades, appendTrade, clearDashboardRecords, readPlayBox, writePlayBox, updateTradeRecord, updateQualifiedCandidate, archiveInactivePiece, confirmedWalletReturns, reserveSeasonPiece, readNotifications, markNotificationChecked, addNotification, readBuyoutMonitorState, writeBuyoutMonitorState } from './lib/dataModel';
 import { readCache, isCacheFresh, appendCacheBatch } from './lib/marketCache';
 import { calculateTradeSettlementReturn } from './lib/settlement.js';
-import { fetchSportsMarkets, submitKalshiOrders, fetchGameScoreResolutions, fetchMarketResolutions, fetchKalshiOrderStatuses } from './lib/kalshi';
+import { fetchSportsMarkets, submitKalshiOrders, fetchGameScoreResolutions, fetchMarketResolutions, fetchKalshiOrderStatuses, fetchKalshiPositions } from './lib/kalshi';
 import { fetchTeamStatistics } from './lib/sportsStats';
 import { fetchMLBTeamStatistics } from './lib/mlbStats';
 import { finalInterrogateCandidate } from './lib/finalInterrogation';
@@ -1048,6 +1048,31 @@ export default function App() {
           console.warn('Kalshi market resolution lookup failed:', error);
         }
 
+        // Read actual wallet holdings; never treat a public quote as proof of a wallet position.
+        let walletPositionsByTicker = new Map();
+        try {
+          const walletPositions = await fetchKalshiPositions(root);
+          walletPositionsByTicker = new Map(walletPositions.map((position) => [String(position.ticker || ''), position]));
+        } catch (error) {
+          console.warn('Kalshi wallet position synchronization unavailable:', error);
+        }
+        const walletMatchKeys = new Set();
+        const commitmentGroups = new Map();
+        for (const entry of work) {
+          const side = String(entry.trade.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
+          const key = String(entry.trade.ticker) + '|' + side + '|' + (entry.paper ? 'paper' : 'live');
+          commitmentGroups.set(key, (commitmentGroups.get(key) || 0) + Math.max(0, Number(entry.trade.stake ?? entry.trade.allocation ?? 0)));
+        }
+        for (const [key, committedAmount] of commitmentGroups) {
+          const [ticker, side] = key.split('|');
+          const position = walletPositionsByTicker.get(ticker);
+          if (!position) continue;
+          const contracts = Number(position.position_fp ?? position.position ?? 0);
+          const walletSide = contracts < 0 ? 'NO' : contracts > 0 ? 'YES' : '';
+          const exposure = Math.abs(Number(position.market_exposure_dollars ?? position.market_exposure ?? 0));
+          if (walletSide === side && exposure > 0 && Math.abs(exposure - committedAmount) <= 0.05) walletMatchKeys.add(key);
+        }
+
         const historicalRecords = await readAllRecords(root);
         const scoreGamesByKey = new Map();
         for (const record of historicalRecords) {
@@ -1201,13 +1226,29 @@ export default function App() {
           const previousSignalFresh = Number.isFinite(previousSignalAt) && Date.now() - previousSignalAt < 2 * 60 * 60 * 1000;
           const positionStake = Math.max(0, Number(trade.stake ?? trade.allocation ?? 0));
           const entryPrice = Number(trade.price ?? (Number(trade.marketProbability) * 100)) / 100;
-          const positionValue = positionStake > 0 && entryPrice > 0
+          const commitmentKey = String(trade.ticker) + '|' + side + '|' + (trade.paper === true ? 'paper' : 'live');
+          const walletPosition = walletPositionsByTicker.get(String(trade.ticker));
+          const walletContracts = Number(walletPosition?.position_fp ?? walletPosition?.position ?? 0);
+          const walletExposure = Math.abs(Number(walletPosition?.market_exposure_dollars ?? walletPosition?.market_exposure ?? 0));
+          const walletSide = walletContracts < 0 ? 'NO' : walletContracts > 0 ? 'YES' : '';
+          const walletMatched = walletMatchKeys.has(commitmentKey) && walletSide === side && walletExposure > 0;
+          const walletPositionValue = walletMatched ? Math.round(Math.abs(walletContracts) * buyoutQuote * 100) / 100 : null;
+          const paperPositionValue = positionStake > 0 && entryPrice > 0
             ? Math.round(positionStake * (buyoutQuote / entryPrice) * 100) / 100
             : positionStake > 0 ? Math.round(positionStake * payoutMultiple * 100) / 100 : null;
+          const positionValue = walletPositionValue ?? paperPositionValue;
+          const maxPayout = walletMatched ? Math.round(Math.abs(walletContracts) * 100) / 100
+            : (entryPrice > 0 ? Math.round((positionStake / entryPrice) * 100) / 100 : null);
+          const positionCostBasis = walletMatched ? walletExposure : positionStake;
+          const walletFees = walletMatched ? Math.max(0, Number(walletPosition.fees_paid_dollars ?? 0)) : 0;
           const updatedMetadata = {
             buyoutQuote, buyoutPayoutMultiple: payoutMultiple, buyoutChangePoints: changePoints,
             buyoutPositionValue: positionValue,
-            buyoutPositionDiff: positionValue == null ? null : Math.round((positionValue - positionStake) * 100) / 100,
+            buyoutPositionDiff: positionValue == null ? null : Math.round((positionValue - positionCostBasis - walletFees) * 100) / 100,
+            buyoutMaxPayout: maxPayout,
+            buyoutCostBasis: positionCostBasis,
+            buyoutWalletMatched: walletMatched,
+            buyoutWalletPositionUpdatedAt: walletMatched ? new Date().toISOString() : null,
             buyoutPositionCheckedAt: new Date().toISOString(),
             buyoutArrow: arrow, buyoutSignal: signal || (previousSignalFresh ? previous.lastSignal : ''),
             slowPaceExplanation: previousSignalFresh ? (previous.lastExplanation || 'Pacing review pending') : '',
@@ -1474,7 +1515,7 @@ export default function App() {
     checkResolutions();
     const timer = window.setInterval(checkResolutions, 60_000);
     return () => { cancelled = true; window.clearInterval(timer); };
-  }, [dataFolder]);
+  }, [dataFolder, kalshiAccount?.connected]);
 
   // Money-Line Records have a lightweight quote monitor: refresh both YES and NO
   // asks/bids for each record’s selected ticker every 60 seconds. Do not rerun model analysis,
