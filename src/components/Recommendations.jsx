@@ -50,7 +50,6 @@ export default function Recommendations({ dataFolder, paperMode: currentPaperMod
 
   const activeSeasons = seasons.filter((profile) => !['reserve', 'inactive', 'split'].includes(String(profile.status || 'active')));
   const reserveSeasons = seasons.filter((profile) => profile.status === 'reserve');
-  const allocationOf = (profile) => Math.max(0, Number(profile.originalAllocation ?? profile.initialBalance ?? profile.balance ?? profile.quotaValue) || 0);
 
   async function moveToReserve(profile) {
     try {
