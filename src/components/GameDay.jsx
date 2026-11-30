@@ -367,15 +367,6 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
     <div className="game-day-note">Current worth reflects earned returns only. The one-minute monitor checks committed matches while the app is open. Retired pieces remain in the Game Day carousel with their match history.</div>
   </div>;
 }
- : '+
-  const eventTime = record?.occurrenceTime || record?.gameTime || record?.eventTime;
-  const closeTime = record?.closeTime || record?.expectedExpiration;
-  return [
-    eventTime ? 'EVENT · ' + formatLocalEventTime(eventTime) : '',
-    closeTime ? 'CLOSE · ' + formatLocalEventTime(closeTime) : '',
-  ].filter(Boolean);
-}
-
 function EarningsGraph({ pieces }) {
   const width = Math.max(560, pieces.length * 150 + 100), height = 300;
   const left = 66, right = 24, top = 22, bottom = 72;
