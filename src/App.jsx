@@ -243,78 +243,89 @@ function probabilityFraction(value) {
   return normalized >= 0 && normalized <= 1 ? normalized : null;
 }
 
+function probabilityForStat(record = {}, rung = null, side = 'YES') {
+  const normalizedSide = String(side || record.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
+  const yesValue = rung?.modelProbabilityYes ??
+    rung?.modelAnalysis?.prediction?.probabilityYes ??
+    record?.finalProbabilityYes ??
+    record?.initialFinalProbabilityYes ??
+    record?.baselineAnalysis?.probabilityYes;
+  const yesProbability = probabilityFraction(yesValue);
+  if (yesProbability != null) return normalizedSide === 'NO' ? 1 - yesProbability : yesProbability;
+
+  const sideValue = rung?.initialFinalSideProbability ??
+    rung?.finalSideProbability ??
+    rung?.sideProbability ??
+    rung?.modelProbability ??
+    rung?.probability ??
+    record?.initialFinalSideProbability ??
+    record?.finalSideProbability ??
+    record?.modelProbability ??
+    record?.probability;
+  return probabilityFraction(sideValue);
+}
+
 function compilePredictionProbabilityStats(records = []) {
-  const ladders = new Map();
-  const finalizedWinners = [];
+  const allPredictions = new Map();
+  const playedPredictions = new Map();
+
   for (const record of records) {
     if (!record || typeof record !== 'object') continue;
-    if (String(record.resolvedOutcome || '').toUpperCase() === 'WON' &&
-        record.resolvedWinningTicker === record.ticker &&
-        record.resolvedWinningProbability != null) {
-      const probability = probabilityFraction(record.resolvedWinningProbability);
-      if (probability != null) finalizedWinners.push({
-        side: String(record.resolvedWinningSide || record.side || 'YES').toUpperCase(),
-        line: Number(record.resolvedWinningLine ?? record.line),
-        probability,
-      });
-    }
-
     const side = String(record.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
-    const eventTime = record.gameTime || record.occurrenceTime || record.eventStartTime || '';
-    const eventDay = Number.isFinite(Date.parse(eventTime)) ? new Date(eventTime).toISOString().slice(0, 10) : '';
-    const eventKey = [
-      String(record.league || '').toUpperCase(),
-      String(record.team || record.matchup || record.event || record.ticker || record.id || '').toLowerCase().replace(/[^a-z0-9]/g, ''),
-      String(record.opponent || '').toLowerCase().replace(/[^a-z0-9]/g, ''),
-      eventDay,
-      String(record.marketType || 'team-total'),
-      side,
-    ].join('|');
-    if (!ladders.has(eventKey)) ladders.set(eventKey, new Map());
-    const rungMap = ladders.get(eventKey);
     const rungs = Array.isArray(record.ladderLines) && record.ladderLines.length
       ? record.ladderLines
       : [record];
     for (const rung of rungs) {
-      const yesProbability = probabilityFraction(
-        rung?.modelAnalysis?.prediction?.probabilityYes ??
-        rung?.modelProbabilityYes ??
-        record?.baselineAnalysis?.probabilityYes ??
-        record?.initialFinalProbabilityYes ??
-        record?.finalProbabilityYes
-      );
-      const sideProbability = yesProbability == null
-        ? probabilityFraction(rung?.sideProbability ?? rung?.modelProbability ?? record.modelProbability ?? record.probability)
-        : (side === 'NO' ? 1 - yesProbability : yesProbability);
-      if (sideProbability == null) continue;
-      const rungKey = String(rung?.ticker || (rung?.line != null ? 'line:' + rung.line : record.ticker || record.id || 'single'));
-      const previous = rungMap.get(rungKey);
-      const timestamp = Date.parse(record.timestamp || '') || 0;
-      if (!previous || timestamp >= previous.timestamp) rungMap.set(rungKey, { side, probability: sideProbability, timestamp });
+      const probability = probabilityForStat(record, rung, side);
+      if (probability == null) continue;
+      const ticker = String(rung?.ticker || record.ticker || '').trim();
+      const event = [
+        String(record.league || '').toUpperCase(),
+        normalizedTeamName(record.team || record.matchup || record.event || ''),
+        normalizedTeamName(record.opponent || ''),
+        String(record.gameTime || record.occurrenceTime || record.eventStartTime || '').slice(0, 10),
+        String(record.marketType || 'team-total'),
+        String(rung?.line ?? record.line ?? ''),
+      ].join('|');
+      const key = side + '|' + (ticker || event);
+      const timestamp = timestampMilliseconds(record.timestamp || record.updatedAt || record.resolvedAt) || 0;
+      const candidate = { side, probability, timestamp };
+      const previous = allPredictions.get(key);
+      if (!previous || timestamp >= previous.timestamp) allPredictions.set(key, candidate);
+
+      const resolved = String(record.resolutionStatus || '').toLowerCase() === 'resolved' ||
+        ['won', 'lost'].includes(String(record.outcome || record.status || '').toLowerCase()) ||
+        String(record.scoreboardStatus || record.resolutionDetails?.scoreboard?.status || '').toUpperCase().includes('FINAL');
+      if (resolved) {
+        const priorPlayed = playedPredictions.get(key);
+        if (!priorPlayed || timestamp >= priorPlayed.timestamp) playedPredictions.set(key, candidate);
+      }
     }
   }
-  const predictions = [...ladders.values()].flatMap((rungs) => [...rungs.values()]);
-  const yes = predictions.filter((entry) => entry.side === 'YES').map((entry) => entry.probability);
-  const no = predictions.filter((entry) => entry.side === 'NO').map((entry) => entry.probability);
-  const average = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
-  const highestForSide = (side) => finalizedWinners
-    .filter((entry) => entry.side === side && Number.isFinite(entry.line))
-    .sort((a, b) => b.line - a.line)[0] || null;
+
+  const averageFor = (map, side) => {
+    const values = [...map.values()].filter((entry) => entry.side === side).map((entry) => entry.probability);
+    return {
+      value: values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null,
+      count: values.length,
+    };
+  };
+  const playedYes = averageFor(playedPredictions, 'YES');
+  const playedNo = averageFor(playedPredictions, 'NO');
+  const totalYes = averageFor(allPredictions, 'YES');
+  const totalNo = averageFor(allPredictions, 'NO');
   return {
-    total: average(predictions.map((entry) => entry.probability)),
-    yes: average(yes),
-    no: average(no),
-    count: predictions.length,
-    yesCount: yes.length,
-    noCount: no.length,
-    highestYesWinner: highestForSide('YES'),
-    highestNoWinner: highestForSide('NO'),
+    playedYes: playedYes.value, playedNo: playedNo.value,
+    playedYesCount: playedYes.count, playedNoCount: playedNo.count,
+    totalYes: totalYes.value, totalNo: totalNo.value,
+    totalYesCount: totalYes.count, totalNoCount: totalNo.count,
+    totalCount: allPredictions.size,
   };
 }
 
 function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, paperMode, onNavigate, onActivity, onStartWeek, onAnalyzePiece, onRunSingleLineAnalysis, focusRecordId, onFocusRecordHandled, playBox = [], onAddToPlayBox, onRemoveFromPlayBox, onCommitPlayBox, committingPlayBox, kalshiConnected = false }) {
   const [records, setRecords] = useState([]);
-  const [predictionProbabilityStats, setPredictionProbabilityStats] = useState({ total: null, yes: null, no: null, count: 0, yesCount: 0, noCount: 0, highestYesWinner: null, highestNoWinner: null });
+  const [predictionProbabilityStats, setPredictionProbabilityStats] = useState({ playedYes: null, playedNo: null, playedYesCount: 0, playedNoCount: 0, totalYes: null, totalNo: null, totalYesCount: 0, totalNoCount: 0, totalCount: 0 });
   const [dashboardClock, setDashboardClock] = useState(Date.now());
   const [recordsExpanded, setRecordsExpanded] = useState(false);
   const [moneyLineRecordsExpanded, setMoneyLineRecordsExpanded] = useState(false);
@@ -686,9 +697,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       <div className="notice notice-live"><div className="notice-icon live"><ShieldAlert size={19}/></div><div><b>Live mode is active</b><span>Recommendations are treated as real trades. Paper mode is off.</span></div><span className="live-dot live"></span></div>
     )}
     <div className="stats-grid">
-      <StatCard title="Average model probability" value={predictionProbabilityStats.total == null ? "—" : (predictionProbabilityStats.total * 100).toFixed(1) + "%"} note={predictionProbabilityStats.count ? "Across " + predictionProbabilityStats.count + " distinct predicted ladder lines. Highest winning finalized line — YES: " + (predictionProbabilityStats.highestYesWinner ? predictionProbabilityStats.highestYesWinner.line + " at " + (predictionProbabilityStats.highestYesWinner.probability * 100).toFixed(1) + "%" : "—") + " · NO: " + (predictionProbabilityStats.highestNoWinner ? predictionProbabilityStats.highestNoWinner.line + " at " + (predictionProbabilityStats.highestNoWinner.probability * 100).toFixed(1) + "%" : "—") + "." : "No saved ladder predictions with evaluated probabilities yet."} icon={Radar}/>
-      <StatCard title="Average YES probability" value={predictionProbabilityStats.yes == null ? "—" : (predictionProbabilityStats.yes * 100).toFixed(1) + "%"} note={predictionProbabilityStats.yesCount + " predicted YES ladder lines."} icon={Radar} tone="blue"/>
-      <StatCard title="Average NO probability" value={predictionProbabilityStats.no == null ? "—" : (predictionProbabilityStats.no * 100).toFixed(1) + "%"} note={predictionProbabilityStats.noCount + " predicted NO ladder lines."} icon={Radar} tone="purple"/>
+      <StatCard title="Probability win % · played games" value={"YES " + (predictionProbabilityStats.playedYes == null ? "—" : (predictionProbabilityStats.playedYes * 100).toFixed(1) + "%") + " · NO " + (predictionProbabilityStats.playedNo == null ? "—" : (predictionProbabilityStats.playedNo * 100).toFixed(1) + "%")} note={"Played lines · YES " + predictionProbabilityStats.playedYesCount + " / NO " + predictionProbabilityStats.playedNoCount + "    |    Total predicted games · YES " + (predictionProbabilityStats.totalYes == null ? "—" : (predictionProbabilityStats.totalYes * 100).toFixed(1) + "%") + " / NO " + (predictionProbabilityStats.totalNo == null ? "—" : (predictionProbabilityStats.totalNo * 100).toFixed(1) + "%) + " · " + predictionProbabilityStats.totalCount + " distinct predicted lines"} icon={Radar}/>
       <StatCard title="Paper predictions" value="0" note="No predictions recorded yet" icon={BrainCircuit} tone="purple"/>
       <StatCard title="Verified win rate" value="—" note="Requires resolved predictions" icon={Target} tone="green"/>
       <StatCard title="Simulated P/L" value="$0.00" note="No simulated trades yet" icon={ChartNoAxesCombined} tone="blue"/>
