@@ -15,7 +15,7 @@ import SystemLogs from './components/SystemLogs';
 import GameDay from './components/GameDay';
 import PredictionHistory from './components/PredictionHistory';
 import SeasonPieceEntry from './components/SeasonPieceEntry';
-import { readSettings, writeSettings, readDashboardRecords, deleteTrade, listSeasonProfiles, updateSeasonProfile, advanceSeasonWeek, readSeasonTrades, appendTrade, clearDashboardRecords, readPlayBox, writePlayBox, updateTradeRecord, updateQualifiedCandidate, archiveInactivePiece, confirmedWalletReturns, reserveSeasonPiece, readNotifications, markNotificationChecked, addNotification, readBuyoutMonitorState, writeBuyoutMonitorState } from './lib/dataModel';
+import { readSettings, writeSettings, readDashboardRecords, deleteTrade, listSeasonProfiles, updateSeasonProfile, advanceSeasonWeek, readSeasonTrades, appendTrade, clearDashboardRecords, readPlayBox, writePlayBox, updateTradeRecord, updateQualifiedCandidate, archiveInactivePiece, confirmedWalletReturns, calculateTradeSettlementReturn, reserveSeasonPiece, readNotifications, markNotificationChecked, addNotification, readBuyoutMonitorState, writeBuyoutMonitorState } from './lib/dataModel';
 import { readCache, isCacheFresh, appendCacheBatch } from './lib/marketCache';
 import { fetchSportsMarkets, submitKalshiOrders, fetchGameScoreResolutions, fetchMarketResolutions, fetchKalshiOrderStatuses } from './lib/kalshi';
 import { fetchTeamStatistics } from './lib/sportsStats';
@@ -992,17 +992,9 @@ export default function App() {
 
           if (typeof won !== 'boolean') continue;
           const resolvedAt = new Date().toISOString();
-          const priceCents = Number(trade.price) || Number(trade.marketProbability) * 100;
-          const combinedStake = Math.max(0, Number(trade.combinedOrderStake) || Number(trade.stake) || 0);
-          const contributionShare = combinedStake > 0
-            ? Math.max(0, Math.min(1, (Number(trade.stake) || 0) / combinedStake))
-            : 1;
-          const totalContracts = paper
-            ? (combinedStake > 0 && priceCents > 0 ? combinedStake / (priceCents / 100) : 0)
-            : Math.max(0, Number(trade.fillCount) || 0);
-          // The full line payout is divided among contributors in proportion to
-          // the original allocation each piece committed to that shared contract.
-          const payout = won ? Math.round(totalContracts * 100 * contributionShare * 100) / 100 : 0;
+          // Settlement value is in dollars: each winning contract returns $1.
+          // Shared-order contributors receive their proportional contract return.
+          const payout = calculateTradeSettlementReturn({ won, ...trade, paper });
           const resolvedTrade = await updateTradeRecord(root, trade.id, {
             status: won ? 'closed' : 'lost', outcome: won ? 'won' : 'lost',
             resolutionStatus: 'resolved', resolutionResult: result,
