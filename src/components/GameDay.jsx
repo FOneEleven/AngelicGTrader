@@ -55,7 +55,11 @@ function estimatedCashOutDiff(trade) {
 }
 
 function money(value) {
-  return (value < 0 ? '-
+  const sign = value < 0 ? '-USD ' : '+USD ';
+  return sign + Math.abs(value).toFixed(2);
+}
+
+function formatScheduleTimes(record) {
   const eventTime = record?.occurrenceTime || record?.gameTime || record?.eventTime;
   const closeTime = record?.closeTime || record?.expectedExpiration;
   return [
@@ -63,7 +67,6 @@ function money(value) {
     closeTime ? 'CLOSE · ' + formatLocalEventTime(closeTime) : '',
   ].filter(Boolean);
 }
-
 function EarningsGraph({ pieces }) {
   const width = Math.max(560, pieces.length * 150 + 100), height = 300;
   const left = 66, right = 24, top = 22, bottom = 72;
