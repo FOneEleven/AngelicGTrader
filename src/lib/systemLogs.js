@@ -12,9 +12,14 @@ async function readText(dirHandle, filename) {
   } catch { return ''; }
 }
 
+function localDate(value) {
+  const date = value instanceof Date ? value : new Date(value || '');
+  const valid = Number.isFinite(date.getTime()) ? date : new Date();
+  return [valid.getFullYear(), String(valid.getMonth() + 1).padStart(2, '0'), String(valid.getDate()).padStart(2, '0')].join('-');
+}
+
 function validDate(value) {
-  const date = new Date(value || '');
-  return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
+  return localDate(value);
 }
 
 function logFilename(number, date) {
@@ -68,6 +73,7 @@ async function migrateLegacyLogs(metaDir, logDir) {
         await writeEntries(logDir, logFilename(number++, date), datedEntries.slice(offset, offset + MAX_ENTRIES_PER_LOG));
       }
     }
+    try { await metaDir.removeEntry(LEGACY_FILE); } catch {}
   }
   const marker = await logDir.getFileHandle(MIGRATION_MARKER, { create: true });
   const writer = await marker.createWritable();
@@ -122,7 +128,7 @@ export function appendSystemLogs(root, entries) {
     });
     const files = await listLogFiles(logDir);
     let current = files[files.length - 1] || null;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDate(new Date());
     let currentEntries = current ? await readEntries(current.handle) : [];
     if (!current || current.date !== today || currentEntries.length >= MAX_ENTRIES_PER_LOG) {
       const nextNumber = current ? current.number + 1 : 1;
