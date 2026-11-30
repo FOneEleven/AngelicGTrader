@@ -665,6 +665,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       marketProbability: selectedAsk ?? r.marketProbability,
       payoutMultiple: selectedAsk != null && selectedAsk > 0 ? 1 / selectedAsk : r.payoutMultiple,
       analysisBlocked: isOriginalRung ? r.analysisBlocked : true,
+      analysisNeedsReviewForSelectedRung: !isOriginalRung,
       finalVerdict: isOriginalRung ? r.finalVerdict : 'REVIEW',
       finalInterrogation: isOriginalRung ? r.finalInterrogation : null,
     };
@@ -738,14 +739,14 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       </div></td>
       <td>{Number.isFinite(modelProbabilityValue) ? Math.round(modelProbabilityValue * 100) + '%' : '—'}</td>
       <td><span title="Current YES and NO asks">YES {yesQuoteText} · NO {noQuoteText}</span><small className="record-selected-price">Selected {displayRecord.side} · {displayRecord.price}¢</small></td><td>{payout}</td>
-      <td><span className="status-pill">{displayRecord.isQualifiedCandidate ? (displayRecord.analysisBlocked ? 'BLOCKED · ANALYSIS STALE' : displayRecord.scoreboardBlocked ? 'REVIEW · SCOREBOARD UNVERIFIED' : (displayRecord.finalVerdict || 'OPEN')) : (displayRecord.status || 'open')}</span></td>
+      <td><span className="status-pill">{displayRecord.isQualifiedCandidate ? (displayRecord.analysisNeedsReviewForSelectedRung ? 'REVIEW · RUNG NOT ANALYZED' : displayRecord.analysisBlocked ? 'BLOCKED · ANALYSIS STALE' : displayRecord.scoreboardBlocked ? 'REVIEW · SCOREBOARD UNVERIFIED' : (displayRecord.finalVerdict || 'OPEN')) : (displayRecord.status || 'open')}</span></td>
       <td><div className="record-place-control">
         <select value={selectedId} onChange={(event) => setSelectedPieceByRecord((old) => ({ ...old, [r.id]: event.target.value }))}>
           <option value="">Select piece</option>
           {eligiblePieces.map((p) => <option key={p.id} value={p.id}>{p.name + ' · ' + (p.paperMode ? 'Paper' : 'Live') + ' · ' + String.fromCharCode(36) + Number(p.originalAllocation ?? p.initialBalance ?? p.balance ?? p.quotaValue).toFixed(2)}</option>)}
         </select>
         <button className="secondary-btn" disabled={!selectedPiece || placingRecordId === r.id || alreadyCommittedInMode || queuedForPiece || !canQueueSelection} onClick={() => placeDashboardRecord(displayRecord)}>{placingRecordId === r.id ? 'Adding…' : queuedForPiece ? 'In Play Box' : displayRecord.isQualifiedCandidate && !reviewAllowsQueue ? 'Review only' : selectedPiece ? 'Add to Play Box' : 'Select piece'}</button>
-        {displayRecord.isQualifiedCandidate && !reviewAllowsQueue && <><small className="record-action-message">{displayRecord.analysisBlocked ? 'Analysis is older than 2 hours or missing. Run a fresh single-line analysis.' : displayRecord.scoreboardBlocked ? 'The exact matchup is not verified on the live scoreboard. Betting remains blocked until it can be verified.' : 'Final Interrogation did not return KEEP. Review the verdict before placing.'}</small><button className="secondary-btn" disabled={!(selectedPiece || seasonProfiles.find((p) => p.activePlayer !== false)) || placingRecordId === r.id} onClick={() => onRunSingleLineAnalysis?.(selectedPiece || seasonProfiles.find((p) => p.activePlayer !== false), displayRecord)}>Run single-line analysis</button></>}
+        {displayRecord.isQualifiedCandidate && !reviewAllowsQueue && <><small className="record-action-message">{displayRecord.analysisNeedsReviewForSelectedRung ? 'This ladder rung has not had its own fresh analysis and Final Interrogation. Analyze this selected rung to refresh its verdict.' : displayRecord.analysisBlocked ? 'Analysis is older than 2 hours or missing. Run a fresh single-line analysis.' : displayRecord.scoreboardBlocked ? 'The exact matchup is not verified on the live scoreboard. Betting remains blocked until it can be verified.' : 'Final Interrogation did not return KEEP. Review the verdict before placing.'}</small><button className="secondary-btn" disabled={!dataFolder?.handle || placingRecordId === r.id} onClick={() => onRunSingleLineAnalysis?.(selectedPiece || seasonProfiles.find((p) => p.id === r.seasonPieceId) || seasonProfiles.find((p) => p.activePlayer !== false) || null, displayRecord)}>{displayRecord.analysisNeedsReviewForSelectedRung ? 'Analyze selected rung' : 'Run single-line analysis'}</button></>}
         {recordActionMessage[r.id] && <small className="record-action-message">{recordActionMessage[r.id]}</small>}
         {committed && <small className="record-action-message">Piece already committed this week.</small>}
         {queuedForPiece && <small className="record-action-message">This piece is in the Play Box.</small>}
@@ -813,7 +814,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
                     </div>
                     <div className="qualified-ladder-controls">
                       <small className="qualified-ladder-elapsed" title={finalInterrogationTimestamp(first) == null ? 'No Final Interrogation timestamp saved' : new Date(finalInterrogationTimestamp(first)).toLocaleString()}>Last Final Interrogation · {formatElapsedSince(finalInterrogationTimestamp(first), dashboardClock)}</small>
-                      <button className="secondary-btn qualified-ladder-update" disabled={!first.isQualifiedCandidate || !(sourcePiece || seasonProfiles.find((piece) => piece.activePlayer !== false))} onClick={() => onRunSingleLineAnalysis?.(sourcePiece || seasonProfiles.find((piece) => piece.activePlayer !== false), first)}><RefreshCw size={13}/> Update</button>
+                      <button className="secondary-btn qualified-ladder-update" disabled={!first.isQualifiedCandidate || !dataFolder?.handle} onClick={() => onRunSingleLineAnalysis?.(sourcePiece || seasonProfiles.find((piece) => piece.id === first.seasonPieceId) || seasonProfiles.find((piece) => piece.activePlayer !== false) || null, first)}><RefreshCw size={13}/> Update</button>
                       <span className={`dashboard-event-status ${dashboardEventStatusClass(first)}`}>{dashboardEventStatus(first, dashboardClock)}</span><span className="status-pill">Qualified review ladder</span>
                     </div>
                   </div>
@@ -1805,9 +1806,23 @@ export default function App() {
   }, []);
 
   const handleRunSingleLineAnalysis = useCallback(async (profile, record) => {
-    if (!profile || !record || !dataFolder?.handle) return;
+    if (!record || !dataFolder?.handle) return;
     setAutoPlayLock(false);
-    setScanRequest({ profileId: profile.id, requestId: 'single-line-' + profile.id + '-' + record.id + '-' + Date.now(), mode: 'single-line', targetRecordId: record.id, targetTicker: record.ticker, targetSide: record.side, postAction: { type: 'return-to-dashboard', cache: { targetRecordId: record.id, refreshDashboard: true } } });
+    let resolvedProfile = profile;
+    if (!resolvedProfile?.id) {
+      try {
+        const profiles = await listSeasonProfiles(dataFolder.handle);
+        resolvedProfile = profiles.find((item) => item.id === record.seasonPieceId) || profiles.find((item) => item.activePlayer !== false) || profiles[0] || null;
+      } catch (error) {
+        console.error('Could not resolve the season piece for Dashboard analysis:', error);
+      }
+    }
+    if (!resolvedProfile?.id) {
+      window.alert('Cannot start analysis because no season piece profile is available. Open Season Manager and restore or create a season piece first.');
+      return;
+    }
+    const requestId = 'single-line-' + resolvedProfile.id + '-' + record.id + '-' + record.ticker + '-' + Date.now();
+    setScanRequest({ profileId: resolvedProfile.id, requestId, mode: 'single-line', targetRecordId: record.id, targetTicker: record.ticker, targetSide: record.side, postAction: { type: 'return-to-dashboard', cache: { targetRecordId: record.id, refreshDashboard: true } } });
     setActive('AI Predictions');
   }, [dataFolder]);
 
