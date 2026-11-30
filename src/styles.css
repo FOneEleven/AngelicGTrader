@@ -1920,11 +1920,14 @@ tr.row-mid td {
 /* Each expanded time bucket gets its own three-record viewport. */
 .resolution-bucket-scroll {
   display: grid;
+  grid-auto-rows: max-content;
+  align-content: start;
   gap: 12px;
-  max-height: 570px;
+  max-height: 780px;
+  min-height: 0;
   overflow-y: auto;
-  overflow-x: hidden;
-  padding: 3px 7px 8px 3px;
+  overflow-x: auto;
+  padding: 8px;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
@@ -1937,7 +1940,45 @@ tr.row-mid td {
 .records-bucket-scroll::-webkit-scrollbar-thumb,
 .bucket-record-table-scroll::-webkit-scrollbar-thumb { background: #6385a3; border-radius: 8px; }
 .money-line-bucket-scroll::-webkit-scrollbar-thumb { background: #9877b6; border-radius: 8px; }
-.resolution-bucket-scroll > .qualified-record-ladder { min-width: 0; }
+
+.resolution-bucket-scroll > .qualified-record-ladder {
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  min-width: 0;
+  width: 100%;
+  height: auto;
+  color: #cbd4e1;
+  background: #11151d;
+}
+.resolution-bucket-scroll > .qualified-record-ladder > .table-wrap {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: visible;
+  scrollbar-width: thin;
+}
+.resolution-bucket-scroll > .qualified-record-ladder table {
+  display: table;
+  visibility: visible;
+  opacity: 1;
+  width: 100%;
+  min-width: 1040px;
+  table-layout: auto;
+}
+.resolution-bucket-scroll > .qualified-record-ladder thead,
+.resolution-bucket-scroll > .qualified-record-ladder tbody { display: table-row-group; }
+.resolution-bucket-scroll > .qualified-record-ladder tr { display: table-row; visibility: visible; }
+.resolution-bucket-scroll > .qualified-record-ladder th,
+.resolution-bucket-scroll > .qualified-record-ladder td {
+  visibility: visible;
+  color: #cbd4e1;
+  vertical-align: top;
+}
+.money-line-bucket-scroll { scrollbar-color: #9877b6 rgba(12,18,27,.55); }
+.money-line-bucket-scroll::-webkit-scrollbar-thumb { background: #9877b6; border-radius: 8px; }
+
 .bucket-record-table-scroll {
   max-height: 570px;
   overflow: auto;
