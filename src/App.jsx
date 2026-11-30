@@ -1507,10 +1507,19 @@ export default function App() {
       } catch (error) { console.warn('Auto-play attempt state could not be saved:', error); }
     }
     setAutoPlayLock(false); setScanRequest(null);
-    if (result.targetRecordId) setDashboardFocusRecordId(result.targetRecordId);
-    // Analysis-only runs are a workspace review flow: keep the user on AI Predictions.
-    // Weekly selection / auto-play flows retain their existing Dashboard return behavior.
-    if (scanRequest?.mode !== 'analysis-only') setActive('Dashboard');
+    const postAction = result.postAction || scanRequest?.postAction || { type: 'default' };
+    // Post-actions are explicit, request-scoped events. Their cache carries the
+    // record and refresh behavior needed after the asynchronous analysis finishes.
+    if (postAction.type === 'return-to-dashboard') {
+      const cache = postAction.cache || {};
+      const targetRecordId = cache.targetRecordId || result.targetRecordId || scanRequest?.targetRecordId;
+      if (targetRecordId) setDashboardFocusRecordId(targetRecordId);
+      if (cache.refreshDashboard !== false) setRefreshKey((value) => value + 1);
+      setActive('Dashboard');
+    } else if (postAction.type === 'default' && scanRequest?.mode !== 'analysis-only' && scanRequest?.mode !== 'single-line') {
+      // Preserve the established return behavior for weekly selection and auto-play.
+      setActive('Dashboard');
+    }
     handleActivity();
   }, [dataFolder, handleActivity, scanRequest]);
 
@@ -1567,7 +1576,7 @@ export default function App() {
   const handleRunSingleLineAnalysis = useCallback(async (profile, record) => {
     if (!profile || !record || !dataFolder?.handle) return;
     setAutoPlayLock(false);
-    setScanRequest({ profileId: profile.id, requestId: 'single-line-' + profile.id + '-' + record.id + '-' + Date.now(), mode: 'single-line', targetRecordId: record.id, targetTicker: record.ticker, targetSide: record.side });
+    setScanRequest({ profileId: profile.id, requestId: 'single-line-' + profile.id + '-' + record.id + '-' + Date.now(), mode: 'single-line', targetRecordId: record.id, targetTicker: record.ticker, targetSide: record.side, postAction: { type: 'return-to-dashboard', cache: { targetRecordId: record.id, refreshDashboard: true } } });
     setActive('AI Predictions');
   }, [dataFolder]);
 
