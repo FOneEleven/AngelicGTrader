@@ -471,7 +471,7 @@ async function fetchNbaInjuryContext(event, selectedTeam, opponentTeam) {
   const feed = result[0].status === 'fulfilled' ? result[0].value : null;
   const groups = Array.isArray(feed?.injuries) ? feed.injuries : Array.isArray(feed?.teams) ? feed.teams : [];
   const eventNames = [selectedTeam, opponentTeam, ...(event.homeTeam || []), ...(event.awayTeam || [])].filter(Boolean);
-  const relevantTeams = groups.filter((group) => {
+  const relevantTeams = await Promise.all(groups.filter((group) => {
     const t = group.team || group;
     const names = [t.displayName, t.shortDisplayName, t.name, t.abbreviation, t.location, t.nickname].filter(Boolean);
     return names.some((name) => eventNames.some((eventName) => namesMatch(name, eventName)));
