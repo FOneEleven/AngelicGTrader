@@ -37,6 +37,16 @@ test('pregame eligibility rejects closed markets even if the event is in the fut
   assert.equal(predictions.length, 0);
 });
 
+test('pregame eligibility accepts unopened future team-total markets', () => {
+  const predictions = computePredictions(ladder({
+    status: 'unopened',
+    occurrenceTime: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    closeTime: new Date(Date.now() + 25 * 60 * 60 * 1000).toISOString(),
+  })).predictions;
+  assert.ok(predictions.length > 0);
+  assert.ok(predictions.every((item) => item.occurrenceTime));
+});
+
 test('pregame eligibility accepts an open market with a future occurrenceTime', () => {
   const predictions = computePredictions(ladder({
     occurrenceTime: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
