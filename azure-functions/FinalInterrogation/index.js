@@ -392,8 +392,9 @@ function eligibilityResult(verdict, reason, market, scoreboard) {
     verdict,
     interrogation: {
       verdict,
-      probabilityYes: 0.5,
-      baseProbabilityYes: 0.5,
+      probabilityYes: null,
+      baseProbabilityYes: null,
+      probabilityEvaluated: false,
       motivationAdjustmentPoints: 0,
       motivationAssessment: '0 pp — not evaluated because event eligibility was not established.',
       slowPaceExplanation: 'Live pace data unavailable',
