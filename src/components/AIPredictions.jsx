@@ -811,7 +811,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       const gate = { ...(gates[mode] || gates.standard) };
       if (risk === 'probability') { gate.payout = 1.20; }
       if (risk === 'value') { gate.probability = Math.max(0.5, gate.probability - 0.06); }
-      const moneylineProbabilityFloor = 0.90;
+      const moneylineProbabilityFloor = 0.95;
       let scannedLines = 0;
       let evaluatedSides = 0;
       const selectionList = [];
@@ -913,11 +913,10 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
               break;
             }
             const candidate = qualifies(p, line, analysis, pass.side, stats);
-            // Money-Line Records are a byproduct of the normal team-total rung
-            // scan. Every non-MLB rung at 90%+ model probability is recorded,
-            // irrespective of the regular strategy payout threshold or current
-            // payout multiple, provided the model still beats the executable ask.
-            const moneylineRecordCandidate = !isBaseball && probability != null && probability >= moneylineProbabilityFloor
+            // Money-Line Records have a strategy-independent override: non-MLB rungs
+            // above 95% model probability and above 1.10x payout are recorded
+            // even when the selected strategy's own payout floor is not met.
+            const moneylineRecordCandidate = !isBaseball && probability != null && probability > moneylineProbabilityFloor && payout != null && payout > 1.10
               ? { predictionKey: p.key, index: p.lines.findIndex((item) => item.ticker === line.ticker), ticker: line.ticker, event: p.event, team: p.team, league: p.league, line: line.line, side: pass.side, probability, ask, payoutMultiple: payout, edge: ask != null ? probability - ask : null, strategy: mode, risk, marketType: 'moneyline-record', qualifiedAt: new Date().toISOString() }
               : null;
             const payoutPass = isBaseball || (payout != null && payout >= gate.payout);
@@ -1012,7 +1011,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
         if (review?.interrogation?.probabilityEvaluated === true && (review?.audit?.baseProbabilityYes != null || review?.interrogation?.baseProbabilityYes != null)) {
           setFinalProbabilities((old) => ({ ...old, [candidate.ticker]: { probabilityYes: finalProbability, baselineProbabilityYes: Number(baseline?.prediction?.probabilityYes), motivationAdjustmentPoints: Number(review?.interrogation?.motivationAdjustmentPoints) || 0, startingQbAvailable: review?.interrogation?.startingQbAvailable ?? null, startingQbRationale: review?.interrogation?.startingQbRationale || '' } }));
         }
-        const finalProbabilityFloor = String(candidate.league).toUpperCase() === 'MLB' ? 0.90 : gate.probability;
+        const finalProbabilityFloor = candidate.marketType === 'moneyline-record' ? 0.95 : (String(candidate.league).toUpperCase() === 'MLB' ? 0.90 : gate.probability);
         if (verdict === 'KEEP' && sideProbability < finalProbabilityFloor) {
           verdict = 'REJECT';
           if (review?.interrogation) review.interrogation.risks = [...(review.interrogation.risks || []), 'Final matchup probability fell below the piece strategy probability floor (' + (finalProbabilityFloor * 100).toFixed(1) + '%).'];
@@ -1029,9 +1028,9 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           verdict = 'REJECT';
           if (review?.interrogation) review.interrogation.risks = [...(review.interrogation.risks || []), 'Final matchup grade was below the A/B safety standard.'];
         }
-        if (candidate.marketType === 'moneyline-record' && verdict === 'KEEP' && sideProbability < 0.90) {
+        if (candidate.marketType === 'moneyline-record' && verdict === 'KEEP' && sideProbability <= 0.95) {
           verdict = 'REJECT';
-          if (review?.interrogation) review.interrogation.risks = [...(review.interrogation.risks || []), 'Money-Line Records require at least 90% final model probability. Market ask and payout are tracked but do not determine record eligibility.'];
+          if (review?.interrogation) review.interrogation.risks = [...(review.interrogation.risks || []), 'Money-Line Records require final model probability above 95%. The strategy payout floor is bypassed; the candidate must still have an initial payout above 1.10x.'];
         }
         const probabilityEvaluated = review?.interrogation?.probabilityEvaluated === true;
         const reviewed = { ...candidate, finalVerdict: verdict, finalProbabilityYes: probabilityEvaluated ? finalProbability : null, finalProbabilityEvaluated: probabilityEvaluated, finalSideProbability: probabilityEvaluated ? sideProbability : null, initialFinalProbabilityYes: probabilityEvaluated ? finalProbability : null, initialFinalSideProbability: probabilityEvaluated ? sideProbability : null, initialProbabilityCapturedAt: probabilityEvaluated ? new Date().toISOString() : null, finalEdge: probabilityEvaluated ? sideProbability - candidate.ask : null, finalInterrogation: review, finalInterrogatedAt: new Date().toISOString(), finalReviewError: reviewError };
