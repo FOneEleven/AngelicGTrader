@@ -2,23 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Trophy, RefreshCw, Users, CalendarDays } from 'lucide-react';
 import SeasonPieceEntry from './SeasonPieceEntry';
 import { listSeasonProfiles, readSeasonTrades, updateSeasonProfile, advanceSeasonWeek, confirmedWalletReturns, readInactivePieces, removeInactivePiece, readPlayBox, writePlayBox, archiveInactivePiece } from '../lib/dataModel';
-import { readCache as readMarketCache } from '../lib/marketCache';
+import { readCache as readMarketCache, upsertCacheMarkets } from '../lib/marketCache';
+import { fetchMarketResolutions } from '../lib/kalshi';
 
 const FILTERS = [{ id: 'active', label: 'Active' }, { id: 'all', label: 'All' }, { id: 'winners', label: 'Highest winners' }];
 const isLoss = (trade) => /^(lost|loss|settled_loss|settled-loss)$/i.test(String(trade.outcome || trade.status || '')) || Number(trade.earnings ?? trade.profit ?? 0) < 0;
-const isDashboardExcludedStaleMatch = (trade) => {
-  // One-time recovery for the known 7505 Las Vegas–Cleveland contract:
-  // Dashboard intentionally omits events whose scheduled start has passed.
-  // Game Day uses that same schedule rule as a sanity check so this stale
-  // pending marker cannot keep the piece locked after its event leaves Upcoming.
-  const ticker = String(trade.ticker || '');
-  const eventTime = Date.parse(trade.gameTime || trade.occurrenceTime || trade.eventTime || '');
-  return ticker === 'KXNFLTEAMTOTAL-26NOV29LVCLE-LV11' &&
-    Number(trade.seasonPieceNonce || trade.nonce || 7505) === 7505 &&
-    Number.isFinite(eventTime) && eventTime < Date.now();
-};
-const isPendingCommittedTrade = (trade) => {
-  if (isDashboardExcludedStaleMatch(trade)) return false;
+const isPendingCommittedTrade = (trade, marketByTicker = new Map()) => {
   const status = String(trade.status || '').toLowerCase();
   const resolution = String(trade.resolutionStatus || '').toLowerCase();
   const scoreboardStatus = String(
@@ -27,10 +16,13 @@ const isPendingCommittedTrade = (trade) => {
     trade.finalInterrogation?.scoreboard?.status || ''
   ).trim().toUpperCase().replace(/[ -]+/g, '_');
   const scoreboardFinal = /(^|_)(FINAL|COMPLETED|FULL_TIME|GAME_OVER|STATUS_FINAL)(_|$)/.test(scoreboardStatus);
+  const market = marketByTicker.get(String(trade.ticker || ''));
+  const marketStatus = String(market?.status || '').toLowerCase();
+  const marketSettled = ['resolved', 'settled', 'final', 'determined'].includes(marketStatus) || ['yes', 'no'].includes(String(market?.result || '').toLowerCase());
   const committed = trade.source === 'play-box' || Boolean(trade.orderGroupId) || String(trade.id || '').startsWith('playbox-trade-');
-  return committed && !scoreboardFinal &&
-    !['unfilled', 'cancelled', 'canceled', 'won', 'lost', 'closed', 'settled'].includes(status) &&
-    !['resolved', 'not-applicable'].includes(resolution) &&
+  return committed && !scoreboardFinal && !marketSettled &&
+    !['unfilled', 'cancelled', 'canceled', 'won', 'lost', 'closed', 'settled', 'final', 'determined'].includes(status) &&
+    !['resolved', 'not-applicable', 'final'].includes(resolution) &&
     !/^(won|lost)$/i.test(String(trade.outcome || ''));
 };
 
@@ -45,28 +37,27 @@ function formatLocalEventTime(value) {
 }
 
 function getPiecePositionValue(trades, marketByTicker = new Map()) {
-  const committed = trades.filter(isPendingCommittedTrade);
-  const values = committed.map((trade) => {
+  const committed = trades.filter((trade) => isPendingCommittedTrade(trade, marketByTicker));
+  if (!committed.length) return null;
+  let total = 0;
+  for (const trade of committed) {
     const market = marketByTicker.get(String(trade.ticker || ''));
     const side = String(trade.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
     const rawBid = side === 'NO' ? market?.noBid : market?.yesBid;
     const bid = rawBid == null || rawBid === '' ? NaN : Number(rawBid);
-    if (Number.isFinite(bid) && bid >= 0 && bid <= 1) {
-      if (trade.paper === true) {
-        const stake = Math.max(0, Number(trade.stake ?? trade.allocation ?? 0));
-        const entryPrice = Number(trade.price ?? (Number(trade.marketProbability) * 100)) / 100;
-        if (stake > 0 && entryPrice > 0) return Math.round((stake / entryPrice) * bid * 100) / 100;
-      } else {
-        const contracts = Number(trade.buyoutMaxPayout);
-        if (Number.isFinite(contracts) && contracts > 0) return Math.round(contracts * bid * 100) / 100;
-      }
+    if (!Number.isFinite(bid) || bid < 0 || bid > 1) return null;
+    if (trade.paper === true) {
+      const stake = Math.max(0, Number(trade.stake ?? trade.allocation ?? 0));
+      const entryPrice = Number(trade.price ?? (Number(trade.marketProbability) * 100)) / 100;
+      if (!(stake > 0 && entryPrice > 0)) return null;
+      total += (stake / entryPrice) * bid;
+    } else {
+      const contracts = Number(trade.buyoutMaxPayout);
+      if (!(Number.isFinite(contracts) && contracts > 0)) return null;
+      total += contracts * bid;
     }
-    const stored = trade.buyoutPositionValue;
-    return stored !== null && stored !== undefined && stored !== '' && Number.isFinite(Number(stored)) && Number(stored) >= 0
-      ? Number(stored) : null;
-  });
-  const valued = values.filter((value) => value !== null);
-  return valued.length ? Math.round(valued.reduce((sum, value) => sum + value, 0) * 100) / 100 : null;
+  }
+  return Math.round(total * 100) / 100;
 }
 function getPieceMaxPayout(trades) {
   return trades.filter(isPendingCommittedTrade).reduce((sum, trade) => {
@@ -164,6 +155,18 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
       }));
       const entries = await Promise.all(nextProfiles.map(async (profile) => [profile.id, (await readSeasonTrades(root, profile)).map(enrichTimes)]));
       const map = Object.fromEntries(entries);
+      const committedTickers = [...new Set(entries.flatMap(([, trades]) =>
+        trades.filter((trade) => isPendingCommittedTrade(trade)).map((trade) => trade.ticker).filter(Boolean)
+      ))];
+      let freshMarkets = [];
+      try {
+        freshMarkets = await fetchMarketResolutions(committedTickers);
+        if (freshMarkets.length) await upsertCacheMarkets(root, freshMarkets);
+      } catch (quoteError) {
+        console.warn('Game Day committed-market quote refresh failed:', quoteError);
+      }
+      const currentMarketByTicker = new Map([...marketByTicker, ...freshMarkets.filter((market) => market?.ticker).map((market) => [market.ticker, market])]);
+      setMarketsByTicker(Object.fromEntries(currentMarketByTicker));
       const firstWeekProfiles = new Set();
       for (let profile of [...nextProfiles]) {
         const profileTrades = map[profile.id] || [];
@@ -288,9 +291,23 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
           ])),
           readMarketCache(root),
         ]);
+        const committedTickers = [...new Set(entries.flatMap(([, trades]) =>
+          trades.filter((trade) => isPendingCommittedTrade(trade)).map((trade) => trade.ticker).filter(Boolean)
+        ))];
+        let freshMarkets = [];
+        try {
+          freshMarkets = await fetchMarketResolutions(committedTickers);
+          if (freshMarkets.length) await upsertCacheMarkets(root, freshMarkets);
+        } catch (quoteError) {
+          console.warn('Game Day committed-market quote refresh failed:', quoteError);
+        }
+        const currentMarketByTicker = new Map([
+          ...(marketCache.markets || []).map((market) => [market.ticker, market]),
+          ...freshMarkets.filter((market) => market?.ticker).map((market) => [market.ticker, market]),
+        ]);
         if (!cancelled) {
           setTradesByPiece(Object.fromEntries(entries));
-          setMarketsByTicker(Object.fromEntries((marketCache.markets || []).map((market) => [market.ticker, market])));
+          setMarketsByTicker(Object.fromEntries(currentMarketByTicker));
         }
       } catch (error) {
         console.warn('Game Day cash-out monitor refresh failed:', error);
@@ -367,7 +384,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
           profile={piece}
           earnings={piece.currentWorth}
           positionValue={getPiecePositionValue(piece.trades, new Map(Object.entries(marketsByTicker)))}
-          hasPosition={piece.trades.some(isPendingCommittedTrade)}
+          hasPosition={piece.trades.some((trade) => isPendingCommittedTrade(trade, new Map(Object.entries(marketsByTicker))))}
           maxPayout={getPieceMaxPayout(piece.trades)}
           gameDay
           compact
@@ -386,7 +403,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
         // Game Day's upcoming schedule is for actual committed exposure only.
         // Uncommitted selections and ordinary open market/prediction records must
         // never appear as scheduled plays for a season piece.
-        const matches = piece.trades.filter((trade) => trade.week === (piece.nextScheduledWeek || 'week1') && isPendingCommittedTrade(trade));
+        const matches = piece.trades.filter((trade) => trade.week === (piece.nextScheduledWeek || 'week1') && isPendingCommittedTrade(trade, new Map(Object.entries(marketsByTicker))));
         return <div className="game-day-schedule-piece" key={piece.id}><div><b>{piece.name}</b><small>{piece.nextScheduledWeek || 'week1'}</small></div>{matches.length ? matches.map((trade) => <div className="game-day-match" key={trade.id}><b>{trade.matchup}</b><span>{[trade.market, trade.side, trade.status, trade.buyoutArrow ? 'BUYOUT ' + trade.buyoutArrow : '', trade.buyoutSignal ? '! ' + String(trade.buyoutSignal).toUpperCase() + ' · ' + (trade.slowPaceExplanation || 'Pacing review pending') : '', ...formatScheduleTimes(trade)].filter(Boolean).join(' · ')}</span></div>) : <span className="game-day-no-matches">No committed plays assigned to this piece for this week yet.</span>}</div>;
       })}
       {!visiblePieces.some((p) => String(p.status || 'active').toLowerCase() === 'active') && <div className="empty-state"><Users size={22}/><b>No active pieces in this view</b></div>}
