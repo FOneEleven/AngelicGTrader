@@ -77,6 +77,25 @@ export async function fetchGameScoreResolutions(games = []) {
   return results;
 }
 
+export async function fetchKalshiPositions(root) {
+  if (!root) throw new Error('Local data folder is unavailable.');
+  const meta = await root.getDirectoryHandle('meta');
+  const file = await meta.getFileHandle('kalshi-connection.json');
+  const connection = JSON.parse(await (await file.getFile()).text());
+  if (!connection?.keyId || !connection?.envelope) throw new Error('Kalshi connection is unavailable for position synchronization.');
+  const response = await fetch(ACCOUNT_API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ action: 'positions', keyId: connection.keyId, envelope: connection.envelope }),
+    cache: 'no-store',
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || !Array.isArray(payload.positions)) {
+    throw new Error(payload.error || 'Could not retrieve Kalshi portfolio positions.');
+  }
+  return payload.positions;
+}
+
 export async function fetchKalshiOrderStatuses(root, orderIds = []) {
   if (!root) throw new Error('Local data folder is unavailable.');
   const unique = [...new Set((orderIds || []).filter((id) => typeof id === 'string' && id.trim()))];
