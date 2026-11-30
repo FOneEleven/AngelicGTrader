@@ -126,8 +126,41 @@ function bucketByExpectedResolution(items, getRecord = (item) => item) {
   })).sort((a, b) => a.sort - b.sort);
 }
 
+function timestampMilliseconds(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value < 1e12 ? value * 1000 : value;
+  if (typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value.trim())) {
+    const numeric = Number(value);
+    return numeric < 1e12 ? numeric * 1000 : numeric;
+  }
+  const parsed = Date.parse(value || '');
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
+
+function finalInterrogationTimestamp(record = {}) {
+  const candidates = [
+    record.finalInterrogatedAt, record.singleLineAnalyzedAt,
+    record.finalInterrogation?.interrogatedAt, record.finalInterrogation?.completedAt,
+    record.finalInterrogation?.timestamp, record.finalInterrogation?.audit?.timestamp,
+    record.finalReview?.interrogatedAt, record.finalReview?.completedAt,
+    (record.finalInterrogation || record.finalVerdict) ? record.timestamp : null,
+  ];
+  for (const candidate of candidates) {
+    const timestamp = timestampMilliseconds(candidate);
+    if (Number.isFinite(timestamp)) return timestamp;
+  }
+  return null;
+}
+
+function verdictReasonForRecord(record = {}) {
+  const interrogation = record.finalInterrogation?.interrogation || {};
+  return interrogation.summary || interrogation.verdictReason || interrogation.reason ||
+    interrogation.closingTimeAssessment || record.finalInterrogation?.summary ||
+    interrogation.missingData?.[0] || record.finalReviewError ||
+    'No summary reason returned by Final Interrogation.';
+}
+
 function formatElapsedSince(value, now = Date.now()) {
-  const timestamp = Date.parse(value || '');
+  const timestamp = typeof value === 'number' ? value : timestampMilliseconds(value);
   if (!Number.isFinite(timestamp)) return 'Not interrogated yet';
   const seconds = Math.max(0, Math.floor((now - timestamp) / 1000));
   if (seconds < 60) return seconds + 's ago';
@@ -148,7 +181,7 @@ function groupQualifiedReviewLadders(records) {
   })).sort((a, b) => Date.parse(b.lines[0]?.timestamp || '') - Date.parse(a.lines[0]?.timestamp || ''));
 }
 
-function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, paperMode, onNavigate, onActivity, onStartWeek, onAnalyzePiece, onRunSingleLineAnalysis, playBox = [], onAddToPlayBox, onRemoveFromPlayBox, onCommitPlayBox, committingPlayBox, kalshiConnected = false }) {
+function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, paperMode, onNavigate, onActivity, onStartWeek, onAnalyzePiece, onRunSingleLineAnalysis, focusRecordId, onFocusRecordHandled, playBox = [], onAddToPlayBox, onRemoveFromPlayBox, onCommitPlayBox, committingPlayBox, kalshiConnected = false }) {
   const [records, setRecords] = useState([]);
   const [dashboardClock, setDashboardClock] = useState(Date.now());
   const [recordsExpanded, setRecordsExpanded] = useState(false);
@@ -226,8 +259,8 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       }
       if (!cancelled) {
         setRecords(all.filter((item) => !['dashboard-record', 'play-box'].includes(item.source) && !isFinalScoreboardGame(item)).map((item) => {
-          const analyzedAt = Date.parse(item.singleLineAnalyzedAt || item.finalInterrogatedAt || item.timestamp || '');
-          const stale = item.isQualifiedCandidate === true && (!Number.isFinite(analyzedAt) || Date.now() - analyzedAt >= 2 * 60 * 60 * 1000);
+          const analyzedAt = finalInterrogationTimestamp(item);
+          const stale = item.isQualifiedCandidate === true && (analyzedAt == null || Date.now() - analyzedAt >= 2 * 60 * 60 * 1000);
           return { ...item, analysisBlocked: stale };
         }));
       }
@@ -241,10 +274,35 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
   }, []);
 
   useEffect(() => {
+    if (!focusRecordId || !records.length) return;
+    const target = records.find((record) => record.id === focusRecordId);
+    if (!target) return;
+    const bucketKey = expectedResolutionBucket(target).key;
+    setRecordsExpanded(true);
+    setRecordBucketExpanded((old) => ({ ...old, [bucketKey]: true }));
+  }, [focusRecordId, records]);
+
+  useEffect(() => {
+    if (!focusRecordId || !recordsExpanded) return undefined;
+    const target = records.find((record) => record.id === focusRecordId);
+    if (!target) return undefined;
+    const bucketKey = expectedResolutionBucket(target).key;
+    if (!recordBucketExpanded[bucketKey]) return undefined;
+    const firstFrame = window.requestAnimationFrame(() => {
+      const secondFrame = window.requestAnimationFrame(() => {
+        document.getElementById('dashboard-record-' + focusRecordId)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        onFocusRecordHandled?.();
+      });
+      return () => window.cancelAnimationFrame(secondFrame);
+    });
+    return () => window.cancelAnimationFrame(firstFrame);
+  }, [focusRecordId, records, recordsExpanded, recordBucketExpanded, onFocusRecordHandled]);
+
+  useEffect(() => {
     const timer = window.setInterval(() => setRecords((old) => old.map((item) => {
       if (!item.isQualifiedCandidate) return item;
-      const analyzedAt = Date.parse(item.singleLineAnalyzedAt || item.finalInterrogatedAt || item.timestamp || '');
-      const stale = !Number.isFinite(analyzedAt) || Date.now() - analyzedAt >= 2 * 60 * 60 * 1000;
+      const analyzedAt = finalInterrogationTimestamp(item);
+      const stale = analyzedAt == null || Date.now() - analyzedAt >= 2 * 60 * 60 * 1000;
       return { ...item, analysisBlocked: stale };
     })), 15000);
     return () => window.clearInterval(timer);
@@ -365,10 +423,6 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     const queuedForPiece = playBox.some((item) => item.profileId === selectedId && item.sourceRecordId === r.id);
     const reviewAllowsQueue = !displayRecord.isQualifiedCandidate || !displayRecord.analysisBlocked;
     const canQueueSelection = !!selectedPiece && reviewAllowsQueue && !committed && !alreadyCommittedInMode && !queuedForPiece && !!displayRecord.ticker && price > 0 && price < 100 && (selectedPiece.paperMode === true || kalshiConnected);
-    const reasonData = displayRecord.finalInterrogation?.interrogation || {};
-    const verdictReason = isOriginalRung
-      ? (reasonData.summary || reasonData.verdictReason || reasonData.reason || reasonData.closingTimeAssessment || displayRecord.finalInterrogation?.summary || reasonData.missingData?.[0] || displayRecord.finalReviewError || '')
-      : 'Different ladder rung selected · run single-line analysis to refresh its final verdict';
     return <tr key={r.id}>
       <td>{r.isQualifiedCandidate ? <>{displayRecord.line ?? '—'}{ladderLines.length > 0 && <div className="record-ladder-slider" style={{display:'flex',alignItems:'center',gap:6,marginTop:5}}><input type="range" min="0" max={Math.max(0,ladderLines.length - 1)} step="1" value={selectedIndex} onChange={(event) => setRecordRungIndex((old) => ({ ...old, [r.id]: Number(event.target.value) }))} aria-label={'Select ladder rung for ' + (r.matchup || r.team || r.ticker)}/><small>{displayRecord.side} · {displayRecord.line}</small></div>}{r.buyoutArrow && <small className={`buyout-trend ${r.buyoutArrow === '↑' ? 'up' : r.buyoutArrow === '↓' ? 'down' : ''}`}>{r.buyoutArrow} {Number(r.buyoutChangePoints || 0).toFixed(1)} pts</small>}{r.buyoutSignal && <strong className={`buyout-flag ${r.buyoutSignal}`}>! {String(r.buyoutSignal).toUpperCase()} · {r.slowPaceExplanation || 'Pacing review pending'}</strong>}</> : new Date(r.timestamp).toLocaleString()}</td>
       {!r.isQualifiedCandidate && <td>{r.matchup}</td>}
@@ -377,7 +431,6 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       <td>{Number.isFinite(modelProbabilityValue) ? Math.round(modelProbabilityValue * 100) + '%' : '—'}</td>
       <td>{displayRecord.price}¢</td><td>{payout}</td>
       <td><span className="status-pill">{displayRecord.isQualifiedCandidate ? (displayRecord.analysisBlocked ? 'BLOCKED · ANALYSIS STALE' : (displayRecord.finalVerdict || 'OPEN')) : (displayRecord.status || 'open')}</span></td>
-      <td><details className="verdict-reason-disclosure"><summary>Read verdict reason</summary><div className="verdict-reason-scroll">{verdictReason || 'No summary reason returned by Final Interrogation.'}</div></details></td>
       <td><div className="record-place-control">
         <select value={selectedId} onChange={(event) => setSelectedPieceByRecord((old) => ({ ...old, [r.id]: event.target.value }))}>
           <option value="">Select piece</option>
@@ -444,29 +497,33 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
               {recordBucketExpanded[bucket.key] && <div className="resolution-bucket-scroll records-bucket-scroll">{bucket.items.map((ladder) => {
                 const first = ladder.lines[0];
                 const sourcePiece = seasonProfiles.find((piece) => piece.id === first.seasonPieceId);
-                return <section className="panel qualified-record-ladder" key={ladder.key} style={{padding:14}}>
+                return <section className="panel qualified-record-ladder" id={'dashboard-record-' + first.id} key={ladder.key} style={{padding:14}}>
                   <div className="panel-heading" style={{marginBottom:10}}>
                     <div>
                       <h3 style={{margin:0}}>{first.matchup || first.event || first.market || 'Qualified matchup'}</h3>
                       <p style={{marginTop:4}}>{first.league || String(first.ticker || '').match(/^KX([A-Z]+)TEAMTOTAL-/i)?.[1] || 'Team total'} · {first.season ? 'Season ' + first.season : ''}{first.week ? ' · ' + first.week : ''}{sourcePiece ? ' · ' + sourcePiece.name : ''} · {ladder.lines.length} qualified rungs</p>
                     </div>
                     <div className="qualified-ladder-controls">
-                      <small className="qualified-ladder-elapsed" title={first.finalInterrogatedAt || 'No Final Interrogation timestamp saved'}>Last Final Interrogation · {formatElapsedSince(first.singleLineAnalyzedAt || first.finalInterrogatedAt, dashboardClock)}</small>
+                      <small className="qualified-ladder-elapsed" title={finalInterrogationTimestamp(first) == null ? 'No Final Interrogation timestamp saved' : new Date(finalInterrogationTimestamp(first)).toLocaleString()}>Last Final Interrogation · {formatElapsedSince(finalInterrogationTimestamp(first), dashboardClock)}</small>
                       <button className="secondary-btn qualified-ladder-update" disabled={!first.isQualifiedCandidate || !(sourcePiece || seasonProfiles.find((piece) => piece.activePlayer !== false))} onClick={() => onRunSingleLineAnalysis?.(sourcePiece || seasonProfiles.find((piece) => piece.activePlayer !== false), first)}><RefreshCw size={13}/> Update</button>
                       <span className="status-pill">Qualified review ladder</span>
                     </div>
                   </div>
                   <div className="table-wrap"><table>
-                    <thead><tr><th>LINE</th><th>SIDE</th><th>MODEL / FINAL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>VERDICT</th><th>VERDICT REASON</th><th>PLACE BET</th><th>ACTION</th></tr></thead>
+                    <thead><tr><th>LINE</th><th>SIDE</th><th>MODEL / FINAL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>VERDICT</th><th>PLACE BET</th><th>ACTION</th></tr></thead>
                     <tbody>{ladder.lines.map(renderRecordRow)}</tbody>
                   </table></div>
+                  <details className="verdict-reason-disclosure">
+                    <summary>Display Reason</summary>
+                    <div className="verdict-reason-scroll">{verdictReasonForRecord(first)}</div>
+                  </details>
                 </section>;
               })}</div>}
             </React.Fragment>)}
             {bucketedOrdinaryRecords.map((bucket) => <section className="panel" key={'other-' + bucket.key} style={{padding:14}}>
               <div className="panel-heading"><div><h3 style={{margin:0}}>Other records · {bucket.label}</h3><p>{bucket.items.length} non-qualified prediction records in this resolution window.</p></div><button className="secondary-btn" aria-expanded={!!recordBucketExpanded['other-' + bucket.key]} onClick={() => setRecordBucketExpanded((old) => ({ ...old, ['other-' + bucket.key]: !old['other-' + bucket.key] }))}>{recordBucketExpanded['other-' + bucket.key] ? 'Collapse bucket' : 'Expand bucket'}</button></div>
               {recordBucketExpanded['other-' + bucket.key] && <div className="table-wrap bucket-record-table-scroll"><table>
-                <thead><tr><th>RECORDED</th><th>MATCHUP</th><th>MARKET</th><th>SIDE</th><th>MODEL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>STATUS</th><th>VERDICT REASON</th><th>PLACE BET</th><th>ACTION</th></tr></thead>
+                <thead><tr><th>RECORDED</th><th>MATCHUP</th><th>MARKET</th><th>SIDE</th><th>MODEL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>STATUS</th><th>PLACE BET</th><th>ACTION</th></tr></thead>
                 <tbody>{bucket.items.map(renderRecordRow)}</tbody>
               </table></div>}
             </section>)}
@@ -481,7 +538,9 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
             {bucketedMoneyLineLadders.map((bucket) => <React.Fragment key={'moneyline-' + bucket.key}>
               <section className="panel resolution-bucket-heading money-line-resolution-bucket"><div className="panel-heading"><div><h3>{bucket.label}</h3><p>{bucket.items.length} Money-Line record{bucket.items.length === 1 ? '' : 's'} · expected-resolution window</p></div><button className="secondary-btn" aria-expanded={!!moneyLineBucketExpanded[bucket.key]} onClick={() => setMoneyLineBucketExpanded((old) => ({ ...old, [bucket.key]: !old[bucket.key] }))}>{moneyLineBucketExpanded[bucket.key] ? 'Collapse bucket' : 'Expand bucket'}</button></div></section>
               {moneyLineBucketExpanded[bucket.key] && <div className="resolution-bucket-scroll money-line-bucket-scroll">{bucket.items.map((ladder) => <section className="panel qualified-record-ladder" key={ladder.key} style={{padding:14}}><div className="panel-heading"><div><h3 style={{margin:0}}>{ladder.lines[0].matchup || ladder.lines[0].event || ladder.lines[0].market || 'Money-line matchup'}</h3><p>{ladder.lines.length} qualified money-line records</p></div></div>
-                <div className="table-wrap"><table><thead><tr><th>LINE</th><th>SIDE</th><th>MODEL / FINAL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>VERDICT</th><th>REASON</th><th>PLACE BET</th><th>ACTION</th></tr></thead><tbody>{ladder.lines.map(renderRecordRow)}</tbody></table></div></section>)}</div>}
+                <div className="table-wrap"><table><thead><tr><th>LINE</th><th>SIDE</th><th>MODEL / FINAL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>VERDICT</th><th>PLACE BET</th><th>ACTION</th></tr></thead><tbody>{ladder.lines.map(renderRecordRow)}</tbody></table></div>
+                <details className="verdict-reason-disclosure"><summary>Display Reason</summary><div className="verdict-reason-scroll">{verdictReasonForRecord(ladder.lines[0])}</div></details>
+              </section>)}</div>}
             </React.Fragment>)}
             {bucketedOrdinaryMoneyLineRecords.map((bucket) => <section className="panel" key={'other-moneyline-' + bucket.key} style={{padding:14}}><div className="panel-heading"><h3>Other money-line records · {bucket.label}</h3></div><div className="table-wrap bucket-record-table-scroll"><table><thead><tr><th>RECORDED</th><th>MATCHUP</th><th>MARKET</th><th>SIDE</th><th>MODEL PROB.</th><th>PRICE</th><th>PAYOUT</th><th>STATUS</th><th>PLACE BET</th><th>ACTION</th></tr></thead><tbody>{bucket.items.map(renderRecordRow)}</tbody></table></div></section>)}
           </div> : <div className="empty-state"><b>No money-line records yet</b><span>Game-winner records will appear here.</span></div>)}
@@ -534,6 +593,7 @@ export default function App() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [kalshiAccount, setKalshiAccount] = useState(null);
   const [scanRequest, setScanRequest] = useState(null);
+  const [dashboardFocusRecordId, setDashboardFocusRecordId] = useState('');
   const [playBox, setPlayBox] = useState([]);
   const [committingPlayBox, setCommittingPlayBox] = useState(false);
   const [autoPlayLock, setAutoPlayLock] = useState(false);
@@ -1221,7 +1281,9 @@ export default function App() {
         }
       } catch (error) { console.warn('Auto-play attempt state could not be saved:', error); }
     }
-    setAutoPlayLock(false); setScanRequest(null); setActive('Dashboard'); handleActivity();
+    setAutoPlayLock(false); setScanRequest(null);
+    if (result.targetRecordId) setDashboardFocusRecordId(result.targetRecordId);
+    setActive('Dashboard'); handleActivity();
   }, [dataFolder, handleActivity]);
 
   const handleStartWeek = useCallback(async (profile, { auto = false, analysisOnly = false } = {}) => {
@@ -1347,7 +1409,7 @@ export default function App() {
         {active === 'Dashboard' && (
           <>
             <DataFolderConnect onFolderReady={setDataFolder} onAccountChange={(account) => { setKalshiAccount(account); if (!account?.connected) handlePaperToggle(true); }} />
-            <Dashboard dataFolder={dataFolder} activityFilter={activityFilter} onActivityFilter={setActivityFilter} refreshKey={refreshKey} paperMode={paperMode} onNavigate={setActive} onActivity={handleActivity} onStartWeek={handleStartWeek} onAnalyzePiece={handleAnalyzePiece} onRunSingleLineAnalysis={handleRunSingleLineAnalysis} playBox={playBox} onAddToPlayBox={handleAddToPlayBox} onRemoveFromPlayBox={handleRemoveFromPlayBox} onCommitPlayBox={handleCommitPlayBox} committingPlayBox={committingPlayBox} kalshiConnected={!!kalshiAccount?.connected} />
+            <Dashboard dataFolder={dataFolder} activityFilter={activityFilter} onActivityFilter={setActivityFilter} refreshKey={refreshKey} paperMode={paperMode} onNavigate={setActive} onActivity={handleActivity} onStartWeek={handleStartWeek} onAnalyzePiece={handleAnalyzePiece} onRunSingleLineAnalysis={handleRunSingleLineAnalysis} focusRecordId={dashboardFocusRecordId} onFocusRecordHandled={() => setDashboardFocusRecordId('')} playBox={playBox} onAddToPlayBox={handleAddToPlayBox} onRemoveFromPlayBox={handleRemoveFromPlayBox} onCommitPlayBox={handleCommitPlayBox} committingPlayBox={committingPlayBox} kalshiConnected={!!kalshiAccount?.connected} />
           </>
         )}
         {active === 'Live Market Scanner' && (
