@@ -131,13 +131,13 @@ Find mispriced outcomes, including underdogs with stronger historical performanc
           instructions,
           input: JSON.stringify(input),
           text: { format: { type: 'json_schema', name: 'angelic_market_analysis', strict: true, schema } },
-          max_output_tokens: 1800,
+          max_output_tokens: 3000,
         }),
         signal: AbortSignal.timeout(90000),
       });
       const data = await response.json();
       if (!response.ok) throw new Error('OpenAI HTTP ' + response.status + ': ' + (data.error?.message || JSON.stringify(data)));
-      if (data.status !== 'completed') throw new Error('OpenAI response incomplete: ' + data.status);
+      if (data.status !== 'completed') throw new Error('OpenAI response incomplete: ' + data.status + '; reason=' + (data.incomplete_details?.reason || 'unknown'));
       return { analysis: JSON.parse(getOutputText(data)), responseId: data.id };
     } catch (error) {
       lastError = error;
