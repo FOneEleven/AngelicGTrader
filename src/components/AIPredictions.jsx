@@ -874,35 +874,6 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       })();
       return;
     }
-    // Run Analysis is deliberately read/analysis-only. The statistics effect
-    // above has already refreshed the active piece's complete market ladders
-    // and cached their model outputs. Do not fall through to weekly selection:
-    // that path can run Final Interrogation and enqueue a Play Box selection,
-    // which would make a plain analysis request mutate the piece's play state.
-    if (scanRequest.mode === 'analysis-only') {
-      const analyzedLines = Object.keys(analyses).length;
-      const analyzedLadders = Object.keys(statsByKey).length;
-      const message = predictions.length
-        ? 'Analysis complete · ' + analyzedLadders + ' matchup statistics sets · ' + analyzedLines + ' model lines ready. No selection was made and no piece, week, Records, or Play Box state was changed.'
-        : 'Analysis complete · no eligible upcoming market ladders were available. No piece, week, Records, or Play Box state was changed.';
-      setProgress(message);
-      setBatchStatus({
-        phase: 'complete',
-        message,
-        batch: 1,
-        total: 1,
-        ladders: analyzedLadders,
-        lines: analyzedLines,
-      });
-      updateDebugEntries((old) => [...old, {
-        time: new Date().toLocaleTimeString(),
-        message: 'ANALYSIS ONLY COMPLETE · statistics=' + analyzedLadders +
-          ' · model lines=' + analyzedLines +
-          ' · no qualification selection, Final Interrogation, Play Box write, or season-piece mutation performed.'
-      }]);
-      finishScan({ profileId: seasonProfile.id, selected: false, reason: 'analysis-only-complete' });
-      return;
-    }
     (async () => {
       setError('');
       setProgress('Start next week: scanning upcoming games and every slider line…');
