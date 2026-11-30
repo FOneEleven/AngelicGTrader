@@ -858,7 +858,7 @@ export default function App() {
                       opponentPercentile: monitorInterrogation.opponentPercentile ?? null,
                       motivationAdjustmentPoints: monitorInterrogation.motivationAdjustmentPoints ?? null,
                     }),
-                }]);
+                }]).catch((logError) => console.warn('Could not save Final Interrogation diagnostic:', logError));
                 const finalProbabilityYes = Number(review?.interrogation?.probabilityYes);
                 const finalSideProbability = Number.isFinite(finalProbabilityYes)
                   ? (side === 'YES' ? finalProbabilityYes : 1 - finalProbabilityYes)
