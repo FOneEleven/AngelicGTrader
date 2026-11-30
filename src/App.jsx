@@ -1797,6 +1797,13 @@ export default function App() {
     }
   }, [dataFolder, scanRequest?.requestId, handleRunActivePieceAnalysis]);
 
+  const handleDashboardRecordSaved = useCallback((recordId) => {
+    if (!recordId) return;
+    setDashboardFocusRecordId(recordId);
+    setRefreshKey((value) => value + 1);
+    setActive('Dashboard');
+  }, []);
+
   const handleRunSingleLineAnalysis = useCallback(async (profile, record) => {
     if (!profile || !record || !dataFolder?.handle) return;
     setAutoPlayLock(false);
@@ -1900,7 +1907,7 @@ export default function App() {
           <LiveMarketScanner dataFolder={dataFolder} onActivity={handleActivity} onNavigate={setActive} />
         )}
         {active === 'AI Predictions' && (
-          <AIPredictions dataFolder={dataFolder} onActivity={handleActivity} onNavigate={setActive} scanRequest={scanRequest} onQueueSelection={handleAddToPlayBox} onScanResolved={handleScanResolved} onAnalyzePiece={handleRunActivePieceAnalysis} autoPlayActive={autoPlayLock} />
+          <AIPredictions dataFolder={dataFolder} onActivity={handleActivity} onNavigate={setActive} scanRequest={scanRequest} onQueueSelection={handleAddToPlayBox} onScanResolved={handleScanResolved} onAnalyzePiece={handleRunActivePieceAnalysis} onDashboardRecordSaved={handleDashboardRecordSaved} autoPlayActive={autoPlayLock} />
         )}
         {active === 'Prediction History' && (
           <PredictionHistory dataFolder={dataFolder} refreshKey={refreshKey} onQueueSelection={handleAddToPlayBox} onActivity={handleActivity} />
