@@ -725,8 +725,10 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           setBatchStatus({ phase: 'complete', message: 'Only this line was final-interrogated and its probability was saved.', batch: 1, total: 1, ladders: 1, lines: 1 });
           finishScan({ profileId: seasonProfile.id, selected: false, targetRecordId: record.id, reason: 'single-line-analysis-complete' });
         } catch (error) {
-          setError(error.message || 'Single-line final interrogation failed');
-          setBatchStatus({ phase: 'error', message: error.message || 'Single-line final interrogation failed', batch: 0, total: 0, ladders: 0, lines: 0 });
+          const failureMessage = error.message || 'Single-line final interrogation failed';
+          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FINAL INTERROGATION FAILED · mode=single-line · ticker=' + record.ticker + ' · side=' + side + ' · error=' + failureMessage }]);
+          setError(failureMessage);
+          setBatchStatus({ phase: 'error', message: failureMessage, batch: 0, total: 0, ladders: 0, lines: 0 });
           finishScan({ profileId: seasonProfile.id, selected: false, reason: 'single-line-analysis-failed' });
         } finally { setBusy(false); }
       })();
