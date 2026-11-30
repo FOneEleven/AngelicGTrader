@@ -53,6 +53,12 @@ function getPiecePositionValue(trades) {
     return sum + (Number.isFinite(value) && value >= 0 ? value : stake);
   }, 0);
 }
+function getPieceMaxPayout(trades) {
+  return trades.filter(isPendingCommittedTrade).reduce((sum, trade) => {
+    const value = Number(trade.buyoutMaxPayout);
+    return sum + (Number.isFinite(value) && value >= 0 ? value : 0);
+  }, 0);
+}
 
 function formatCashOutDiff(value) {
   const sign = value < 0 ? '−' : '+';
@@ -338,6 +344,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
           profile={piece}
           earnings={piece.currentWorth}
           positionValue={getPiecePositionValue(piece.trades)}
+          maxPayout={getPieceMaxPayout(piece.trades)}
           gameDay
           compact
           busy={busyId === piece.id}
