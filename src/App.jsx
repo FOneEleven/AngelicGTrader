@@ -485,7 +485,8 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
           aria-label={'Flip ' + (displayRecord.side || 'YES') + ' side for ' + (r.matchup || r.ticker)}
           title="Flip this record between YES and NO"
           onClick={async () => {
-            const nextSide = String(r.side || 'YES').toUpperCase() === 'YES' ? 'NO' : 'YES';
+            const currentSide = String(displayRecord.side || r.side || 'YES').toUpperCase();
+            const nextSide = currentSide === 'YES' ? 'NO' : 'YES';
             const oppositeAskRaw = selectedRung
               ? (nextSide === 'NO'
                   ? (isOriginalRung ? (r.noAsk ?? selectedRung.noAsk) : selectedRung.noAsk)
@@ -500,8 +501,9 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
               ...(r.isQualifiedCandidate ? { finalVerdict: 'REVIEW', analysisBlocked: true, sideFlippedAt: new Date().toISOString() } : {}),
             };
             try {
-              await updateTradeRecord(dataFolder.handle, r.id, patch);
-              setRecords((old) => old.map((item) => item.id === r.id ? { ...item, ...patch } : item));
+              const persisted = await updateTradeRecord(dataFolder.handle, r.id, patch);
+              if (!persisted) throw new Error('Record could not be found in saved dashboard data.');
+              setRecords((old) => old.map((item) => item.id === r.id ? { ...item, ...persisted, ...patch } : item));
               setRecordActionMessage((old) => ({ ...old, [r.id]: 'Side changed to ' + nextSide + (r.isQualifiedCandidate ? ' · run a fresh single-line analysis before placing.' : '') }));
               onActivity?.('RECORD_SIDE_FLIPPED', 'Dashboard record side changed to ' + nextSide + ' · ' + (r.market || r.matchup || r.ticker));
             } catch (error) {
