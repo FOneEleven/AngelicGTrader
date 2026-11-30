@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateTradeSettlementReturn, confirmedWalletReturns } from '../src/lib/dataModel.js';
+import { calculateTradeSettlementReturn, confirmedWalletReturns } from '../src/lib/settlement.js';
 
 test('paper Play Box winner returns stake divided by entry price in dollars', () => {
   assert.equal(calculateTradeSettlementReturn({
