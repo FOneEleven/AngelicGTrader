@@ -586,9 +586,9 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'PENDING LADDER BATCH READY · batch=' + batchNumber + '/' + totalBatches + ' · ladders=' + batch.length + ' · lines=' + batchLines }]);
         }
         if (cancelled) return;
-        setBatchStatus({ phase: 'qualifying', message: 'Market ladders are ready. Locating qualifying matches and evaluating every eligible line.', batch: 0, total: 0, ladders: ladderTasks.length, lines: Object.keys(nextAnalyses).length });
+        setBatchStatus({ phase: 'qualifying', message: 'Market ladders are ready. Locating qualifying matches and evaluating every eligible line.', batch: 0, total: 0, ladders: orderedPredictions.length, lines: Object.keys(nextAnalyses).length });
         updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'REFRESH COMPLETE · valid stats=' + Object.keys(nextStats).length + ' · stats errors=' + Object.keys(nextErrors).length + ' · AI analyses=' + Object.keys(nextAnalyses).length }]);
-        setBatchStatus({ phase: 'qualifying', message: 'All model predictions are loaded. Locating qualifying matches.', batch: 0, total: 0, ladders: ladderTasks.length, lines: Object.keys(nextAnalyses).length });
+        setBatchStatus({ phase: 'qualifying', message: 'All model predictions are loaded. Locating qualifying matches.', batch: 0, total: 0, ladders: orderedPredictions.length, lines: Object.keys(nextAnalyses).length });
         setStatsByKey(nextStats); setAnalyses(nextAnalyses); setAnalysisErrors(nextErrors); setStatsResolved(true); setProgress('');
       } catch (e) {
         if (!cancelled) {
