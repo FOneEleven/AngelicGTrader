@@ -500,8 +500,8 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
           const scoreboardUnverified = scoreboard?.verified === false ||
             normalizedScoreboardStatus(scoreboard?.status) === 'UNKNOWN';
           const stale = item.isQualifiedCandidate === true &&
-            (analyzedAt == null || Date.now() - analyzedAt >= 2 * 60 * 60 * 1000 || scoreboardUnverified);
-          return { ...item, analysisBlocked: stale };
+            (analyzedAt == null || Date.now() - analyzedAt >= 2 * 60 * 60 * 1000);
+          return { ...item, analysisBlocked: stale, scoreboardBlocked: item.isQualifiedCandidate === true && scoreboardUnverified };
         }));
       }
     })().catch(() => { if (!cancelled) setRecords([]); });
@@ -545,8 +545,8 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       const scoreboard = scoreboardForRecord(item);
       const scoreboardUnverified = scoreboard?.verified === false ||
         normalizedScoreboardStatus(scoreboard?.status) === 'UNKNOWN';
-      const stale = analyzedAt == null || Date.now() - analyzedAt >= 2 * 60 * 60 * 1000 || scoreboardUnverified;
-      return { ...item, analysisBlocked: stale };
+      const stale = analyzedAt == null || Date.now() - analyzedAt >= 2 * 60 * 60 * 1000;
+      return { ...item, analysisBlocked: stale, scoreboardBlocked: scoreboardUnverified };
     })), 15000);
     return () => window.clearInterval(timer);
   }, []);
@@ -693,7 +693,8 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       trade.side === String(displayRecord.side || '').toUpperCase()
     );
     const queuedForPiece = playBox.some((item) => item.profileId === selectedId && item.sourceRecordId === r.id);
-    const reviewAllowsQueue = !displayRecord.isQualifiedCandidate || !displayRecord.analysisBlocked;
+    const reviewAllowsQueue = !displayRecord.isQualifiedCandidate ||
+      (!displayRecord.analysisBlocked && !displayRecord.scoreboardBlocked && String(displayRecord.finalVerdict || '').toUpperCase() === 'KEEP');
     const canQueueSelection = !!selectedPiece && reviewAllowsQueue && !committed && !alreadyCommittedInMode && !queuedForPiece && !!displayRecord.ticker && price > 0 && price < 100 && (selectedPiece.paperMode === true || kalshiConnected);
     return <tr key={r.id}>
       <td>{r.isQualifiedCandidate ? <>{displayRecord.line ?? '—'}{ladderLines.length > 0 && <div className="record-ladder-slider" style={{display:'flex',alignItems:'center',gap:6,marginTop:5}}><input type="range" min="0" max={Math.max(0,ladderLines.length - 1)} step="1" value={selectedIndex} onChange={(event) => setRecordRungIndex((old) => ({ ...old, [r.id]: Number(event.target.value) }))} aria-label={'Select ladder rung for ' + (r.matchup || r.team || r.ticker)}/><small>{displayRecord.side} · {displayRecord.line}</small></div>}{r.buyoutArrow && <small className={`buyout-trend ${r.buyoutArrow === '↑' ? 'up' : r.buyoutArrow === '↓' ? 'down' : ''}`}>{r.buyoutArrow} {Number(r.buyoutChangePoints || 0).toFixed(1)} pts</small>}{r.buyoutSignal && <strong className={`buyout-flag ${r.buyoutSignal}`}>! {String(r.buyoutSignal).toUpperCase()} · {r.slowPaceExplanation || 'Pacing review pending'}</strong>}</> : new Date(r.timestamp).toLocaleString()}</td>
@@ -737,14 +738,14 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       </div></td>
       <td>{Number.isFinite(modelProbabilityValue) ? Math.round(modelProbabilityValue * 100) + '%' : '—'}</td>
       <td><span title="Current YES and NO asks">YES {yesQuoteText} · NO {noQuoteText}</span><small className="record-selected-price">Selected {displayRecord.side} · {displayRecord.price}¢</small></td><td>{payout}</td>
-      <td><span className="status-pill">{displayRecord.isQualifiedCandidate ? (displayRecord.analysisBlocked ? 'BLOCKED · ANALYSIS STALE' : (displayRecord.finalVerdict || 'OPEN')) : (displayRecord.status || 'open')}</span></td>
+      <td><span className="status-pill">{displayRecord.isQualifiedCandidate ? (displayRecord.analysisBlocked ? 'BLOCKED · ANALYSIS STALE' : displayRecord.scoreboardBlocked ? 'REVIEW · SCOREBOARD UNVERIFIED' : (displayRecord.finalVerdict || 'OPEN')) : (displayRecord.status || 'open')}</span></td>
       <td><div className="record-place-control">
         <select value={selectedId} onChange={(event) => setSelectedPieceByRecord((old) => ({ ...old, [r.id]: event.target.value }))}>
           <option value="">Select piece</option>
           {eligiblePieces.map((p) => <option key={p.id} value={p.id}>{p.name + ' · ' + (p.paperMode ? 'Paper' : 'Live') + ' · ' + String.fromCharCode(36) + Number(p.originalAllocation ?? p.initialBalance ?? p.balance ?? p.quotaValue).toFixed(2)}</option>)}
         </select>
         <button className="secondary-btn" disabled={!selectedPiece || placingRecordId === r.id || alreadyCommittedInMode || queuedForPiece || !canQueueSelection} onClick={() => placeDashboardRecord(displayRecord)}>{placingRecordId === r.id ? 'Adding…' : queuedForPiece ? 'In Play Box' : displayRecord.isQualifiedCandidate && !reviewAllowsQueue ? 'Review only' : selectedPiece ? 'Add to Play Box' : 'Select piece'}</button>
-        {displayRecord.isQualifiedCandidate && !reviewAllowsQueue && <button className="secondary-btn" disabled={!(selectedPiece || seasonProfiles.find((p) => p.activePlayer !== false)) || placingRecordId === r.id} onClick={() => onRunSingleLineAnalysis?.(selectedPiece || seasonProfiles.find((p) => p.activePlayer !== false), displayRecord)}>Run single-line analysis</button>}
+        {displayRecord.isQualifiedCandidate && !reviewAllowsQueue && <><small className="record-action-message">{displayRecord.analysisBlocked ? 'Analysis is older than 2 hours or missing. Run a fresh single-line analysis.' : displayRecord.scoreboardBlocked ? 'The exact matchup is not verified on the live scoreboard. Betting remains blocked until it can be verified.' : 'Final Interrogation did not return KEEP. Review the verdict before placing.'}</small><button className="secondary-btn" disabled={!(selectedPiece || seasonProfiles.find((p) => p.activePlayer !== false)) || placingRecordId === r.id} onClick={() => onRunSingleLineAnalysis?.(selectedPiece || seasonProfiles.find((p) => p.activePlayer !== false), displayRecord)}>Run single-line analysis</button></>}
         {recordActionMessage[r.id] && <small className="record-action-message">{recordActionMessage[r.id]}</small>}
         {committed && <small className="record-action-message">Piece already committed this week.</small>}
         {queuedForPiece && <small className="record-action-message">This piece is in the Play Box.</small>}
