@@ -668,11 +668,16 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             root,
           });
           let verdict = review.verdict || 'REVIEW';
-          const finalProbabilityValue = Number(review?.interrogation?.probabilityYes);
-          if (!Number.isFinite(finalProbabilityValue) || finalProbabilityValue < 0 || finalProbabilityValue > 1) {
-            throw new Error('Final interrogation did not return a valid probability.');
+          const finalProbabilityRaw = review?.interrogation?.probabilityYes;
+          const finalProbabilityValue = finalProbabilityRaw == null ? NaN : Number(finalProbabilityRaw);
+          const finalProbabilityEvaluated = Number.isFinite(finalProbabilityValue) && finalProbabilityValue >= 0 && finalProbabilityValue <= 1;
+          if (finalProbabilityRaw != null && !finalProbabilityEvaluated) {
+            throw new Error('Final interrogation returned an invalid probability.');
           }
-          const finalProbability = finalProbabilityValue;
+          // Eligibility-only outcomes (for example, a verified FINAL scoreboard)
+          // have no reviewed probability. Preserve the baseline and never display
+          // the backend's former 50% placeholder as a model result.
+          const finalProbability = finalProbabilityEvaluated ? finalProbabilityValue : baselineProbabilityYes;
           const finalSideProbability = side === 'YES' ? finalProbability : 1 - finalProbability;
           const confirmedReturns = confirmedWalletReturns(await readSeasonTrades(root, seasonProfile));
           const condition = activeWorthCondition(seasonProfile, confirmedReturns);
@@ -688,8 +693,10 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           if (verdict === 'KEEP' && !['A', 'B'].includes(review?.interrogation?.matchupGrade)) verdict = 'REJECT';
           const analyzedAt = new Date().toISOString();
           const updated = await updateQualifiedCandidate(root, record.id, {
-            finalVerdict: verdict, finalProbabilityYes: finalProbability,
-            finalSideProbability, finalEdge: finalSideProbability - ask,
+            finalVerdict: verdict, finalProbabilityYes: finalProbabilityEvaluated ? finalProbability : null,
+            finalProbabilityEvaluated,
+            finalSideProbability: finalProbabilityEvaluated ? finalSideProbability : null,
+            finalEdge: finalProbabilityEvaluated ? finalSideProbability - ask : null,
             finalInterrogation: review, finalInterrogatedAt: analyzedAt,
             singleLineAnalyzedAt: analyzedAt, analysisBlocked: false,
             status: 'qualified-' + String(verdict).toLowerCase(),
@@ -915,15 +922,18 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             root,
           });
           verdict = review.verdict;
-          finalProbability = Number(review.interrogation.probabilityYes);
-          if (!Number.isFinite(finalProbability) || finalProbability < 0 || finalProbability > 1) throw new Error('Final interrogation returned an invalid probability.');
+          const finalProbabilityRaw = review.interrogation.probabilityYes;
+          const finalProbabilityValue = finalProbabilityRaw == null ? NaN : Number(finalProbabilityRaw);
+          if (finalProbabilityRaw != null && (!Number.isFinite(finalProbabilityValue) || finalProbabilityValue < 0 || finalProbabilityValue > 1)) throw new Error('Final interrogation returned an invalid probability.');
+          finalProbability = Number.isFinite(finalProbabilityValue) ? finalProbabilityValue : Number(baseline?.prediction?.probabilityYes);
+          review.interrogation.probabilityEvaluated = Number.isFinite(finalProbabilityValue);
         } catch (error) {
           reviewError = error.message || String(error);
           review = { verdict: 'REVIEW', interrogation: { verdict: 'REVIEW', reasoning: ['Final interrogation could not complete.'], missingData: [reviewError] }, error: reviewError };
           verdict = 'REVIEW';
         }
         const sideProbability = candidate.side === 'YES' ? finalProbability : 1 - finalProbability;
-        if (review?.audit?.baseProbabilityYes != null || review?.interrogation?.baseProbabilityYes != null) {
+        if (review?.interrogation?.probabilityEvaluated === true && (review?.audit?.baseProbabilityYes != null || review?.interrogation?.baseProbabilityYes != null)) {
           setFinalProbabilities((old) => ({ ...old, [candidate.predictionKey]: { probabilityYes: finalProbability, baselineProbabilityYes: Number(baseline?.prediction?.probabilityYes), motivationAdjustmentPoints: Number(review?.interrogation?.motivationAdjustmentPoints) || 0, startingQbAvailable: review?.interrogation?.startingQbAvailable ?? null, startingQbRationale: review?.interrogation?.startingQbRationale || '' } }));
         }
         const finalProbabilityFloor = String(candidate.league).toUpperCase() === 'MLB' ? 0.90 : gate.probability;
@@ -947,7 +957,8 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           verdict = 'REJECT';
           if (review?.interrogation) review.interrogation.risks = [...(review.interrogation.risks || []), 'Money-Line Records require at least 90% final model probability. Market ask and payout are tracked but do not determine record eligibility.'];
         }
-        const reviewed = { ...candidate, finalVerdict: verdict, finalProbabilityYes: finalProbability, finalSideProbability: sideProbability, finalEdge: sideProbability - candidate.ask, finalInterrogation: review, finalInterrogatedAt: new Date().toISOString(), finalReviewError: reviewError };
+        const probabilityEvaluated = review?.interrogation?.probabilityEvaluated === true;
+        const reviewed = { ...candidate, finalVerdict: verdict, finalProbabilityYes: probabilityEvaluated ? finalProbability : null, finalProbabilityEvaluated: probabilityEvaluated, finalSideProbability: probabilityEvaluated ? sideProbability : null, finalEdge: probabilityEvaluated ? sideProbability - candidate.ask : null, finalInterrogation: review, finalInterrogatedAt: new Date().toISOString(), finalReviewError: reviewError };
         interrogatedCandidates.push(reviewed);
         try {
           await appendQualifiedCandidate(root, {
@@ -972,10 +983,11 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             }),
             price: candidate.ask * 100, probability: candidate.probability,
             marketProbability: candidate.ask, edge: candidate.edge,
-            finalSideProbability: sideProbability, finalEdge: sideProbability - candidate.ask,
+            finalSideProbability: probabilityEvaluated ? sideProbability : null, finalEdge: probabilityEvaluated ? sideProbability - candidate.ask : null,
             payoutMultiple: candidate.payoutMultiple, strategy: candidate.strategy, risk: candidate.risk,
             status: 'qualified-' + verdict.toLowerCase(),
-            finalVerdict: verdict, finalProbabilityYes: finalProbability,
+            finalVerdict: verdict, finalProbabilityYes: probabilityEvaluated ? finalProbability : null,
+            finalProbabilityEvaluated: probabilityEvaluated,
             baselineAnalysis: baseline?.prediction || null, finalInterrogation: review,
           });
         } catch (error) {
