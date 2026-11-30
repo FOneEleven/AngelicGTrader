@@ -3,6 +3,7 @@ const { app } = require('@azure/functions');
 const OPENAI_URL = 'https://api.openai.com/v1/responses';
 const MODEL = process.env.OPENAI_MODEL || 'gpt-6.2-astra';
 const ESPN_BASE = 'https://site.api.espn.com/apis/site/v2/sports';
+const NBA_ATHLETE_STATS_CACHE = new Map();
 const MLB_SCHEDULE_URL = 'https://statsapi.mlb.com/api/v1/schedule';
 
 const CORS = {
@@ -396,11 +397,54 @@ function injuryStatusClass(value) {
   return 'UNKNOWN';
 }
 
+function flattenEspnStats(value, output = [], depth = 0) {
+  if (!value || depth > 8) return output;
+  if (Array.isArray(value)) {
+    for (const item of value) flattenEspnStats(item, output, depth + 1);
+    return output;
+  }
+  if (typeof value !== 'object') return output;
+  const label = String(value.abbreviation || value.name || value.displayName || '').trim();
+  const numeric = Number(value.value ?? value.displayValue);
+  if (label && Number.isFinite(numeric)) output.push({ label: label.toLowerCase().replace(/[^a-z0-9%]/g, ''), value: numeric });
+  for (const [key, child] of Object.entries(value)) {
+    if (key !== 'athlete' && key !== 'team') flattenEspnStats(child, output, depth + 1);
+  }
+  return output;
+}
+
+function pickEspnStat(entries, patterns) {
+  const found = entries.find((entry) => patterns.some((pattern) => pattern.test(entry.label)));
+  return found ? found.value : null;
+}
+
+async function fetchNbaAthleteStats(athleteId) {
+  if (!athleteId) return {};
+  const key = String(athleteId);
+  const cached = NBA_ATHLETE_STATS_CACHE.get(key);
+  if (cached && Date.now() - cached.at < 2 * 60 * 60 * 1000) return cached.value;
+  const url = new URL(ESPN_BASE + '/basketball/nba/athletes/' + encodeURIComponent(key) + '/statistics');
+  try {
+    const data = await fetchJson(url.toString(), 8000);
+    const entries = flattenEspnStats(data);
+    const value = {
+      pointsPerGame: pickEspnStat(entries, [/^ppg$/, /avgpoints/, /pointspergame/, /scoringaverage/]),
+      usageRate: pickEspnStat(entries, [/^usg%?$/, /usagerate/, /usagepercentage/]),
+      fantasyPoints: pickEspnStat(entries, [/^fpts$/, /fantasypointspergame/, /avgfantasypoints/]),
+      minutesPerGame: pickEspnStat(entries, [/^mpg$/, /minutespergame/, /avgminutes/]),
+    };
+    NBA_ATHLETE_STATS_CACHE.set(key, { at: Date.now(), value });
+    return value;
+  } catch {
+    return {};
+  }
+}
+
 function injuryFantasyPoints(item) {
   const values = [
     item?.fantasy?.projectedPoints, item?.fantasy?.points,
     item?.fantasy?.seasonAverage, item?.athlete?.fantasy?.projectedPoints,
-    item?.athlete?.fantasy?.points,
+    item?.athlete?.fantasy?.points, item?.stats?.fantasyPoints,
   ];
   for (const value of values) {
     const n = Number(value);
@@ -413,8 +457,12 @@ function injuryImpactForPlayer(item) {
   const status = injuryStatusClass(item.status);
   const base = { OUT: 2.25, DOUBTFUL: 1.5, QUESTIONABLE: 0.9, PROBABLE: 0.25, UNKNOWN: 0 }[status];
   const fantasyPoints = item.fantasyPoints;
-  const multiplier = fantasyPoints >= 35 ? 1.5 : fantasyPoints >= 25 ? 1.3 : fantasyPoints >= 18 ? 1.15 : 1;
-  return { statusClass: status, fantasyPoints, impactPoints: Math.round(base * multiplier * 100) / 100, impactTier: multiplier > 1 ? 'high-fantasy-impact' : 'unverified-role' };
+  const pointsPerGame = Number(item.pointsPerGame);
+  const usageRate = Number(item.usageRate);
+  const multiplier = fantasyPoints >= 35 || pointsPerGame >= 25 || usageRate >= 28 ? 1.5
+    : fantasyPoints >= 25 || pointsPerGame >= 20 || usageRate >= 24 ? 1.3
+    : fantasyPoints >= 18 || pointsPerGame >= 15 ? 1.15 : 1;
+  return { statusClass: status, fantasyPoints, pointsPerGame: Number.isFinite(pointsPerGame) ? pointsPerGame : null, usageRate: Number.isFinite(usageRate) ? usageRate : null, minutesPerGame: item.minutesPerGame ?? null, impactPoints: Math.round(base * multiplier * 100) / 100, impactTier: multiplier > 1 ? 'high-fantasy-impact' : 'standard-or-unverified-role' };
 }
 
 async function fetchNbaInjuryContext(event, selectedTeam, opponentTeam) {
@@ -429,7 +477,9 @@ async function fetchNbaInjuryContext(event, selectedTeam, opponentTeam) {
     return names.some((name) => eventNames.some((eventName) => namesMatch(name, eventName)));
   }).map((group) => {
     const t = group.team || group;
-    const players = (Array.isArray(group.injuries) ? group.injuries : Array.isArray(group.items) ? group.items : []).map((item) => {
+    const injuryItems = Array.isArray(group.injuries) ? group.injuries : Array.isArray(group.items) ? group.items : [];
+    const players = await Promise.all(injuryItems.map(async (item) => {
+      const athleteStats = await fetchNbaAthleteStats(item.athlete?.id || item.player?.id);
       const player = {
         player: item.athlete?.displayName || item.athlete?.fullName || item.athlete?.shortName || item.player?.displayName || item.player?.name || 'Unknown player',
         athleteId: item.athlete?.id || item.player?.id || null,
@@ -438,11 +488,14 @@ async function fetchNbaInjuryContext(event, selectedTeam, opponentTeam) {
         injury: item.type?.description || item.type?.name || item.details || item.detail || '',
         note: item.shortComment || item.longComment || item.comment || '',
         reportedAt: item.date || item.updatedAt || null,
-        fantasyPoints: injuryFantasyPoints(item),
+        fantasyPoints: injuryFantasyPoints(item) ?? athleteStats.fantasyPoints,
         fantasyStatus: item.fantasy?.status || null,
+        pointsPerGame: athleteStats.pointsPerGame,
+        usageRate: athleteStats.usageRate,
+        minutesPerGame: athleteStats.minutesPerGame,
       };
       return { ...player, ...injuryImpactForPlayer(player) };
-    });
+    }));
     const weightedImpactPoints = Math.min(12, players.reduce((sum, player) => sum + player.impactPoints, 0));
     return {
       team: t.displayName || t.shortDisplayName || t.name || t.abbreviation || 'Unknown team',
