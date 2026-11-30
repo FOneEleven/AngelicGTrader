@@ -21,6 +21,7 @@ import { fetchSportsMarkets, submitKalshiOrders, fetchGameScoreResolutions, fetc
 import { fetchTeamStatistics } from './lib/sportsStats';
 import { fetchMLBTeamStatistics } from './lib/mlbStats';
 import { finalInterrogateCandidate } from './lib/finalInterrogation';
+import { appendSystemLogs } from './lib/systemLogs';
 import { analyzeMarket } from './lib/analyzeMarket';
 import { teamStatsCacheKey, getCachedTeamStats, setCachedTeamStats } from './lib/teamStatsCache';
 
@@ -838,6 +839,26 @@ export default function App() {
                   pieceInstruction: 'BUYOUT ALERT REANALYSIS: Reassess probability using current event state, score, pace, and available statistics. Return the refreshed probability; explain any slow-pace concern in five words or fewer.',
                   season: stats.season || new Date().getFullYear(), root, allowLiveMonitor: true,
                 });
+                const monitorInterrogation = review?.interrogation || {};
+                await appendSystemLogs(root, [{
+                  time: new Date().toLocaleTimeString(),
+                  message: 'FINAL INTERROGATION · mode=monitor-reanalysis · trigger=' + signal +
+                    ' · ticker=' + trade.ticker + ' · matchup=' + (trade.matchup || trade.market || '') +
+                    ' · side=' + side + ' · baseline=' + (refreshedSideProbability * 100).toFixed(1) + '%' +
+                    ' · final=' + (Number.isFinite(Number(monitorInterrogation.probabilityYes)) ? (Number(side === 'YES' ? monitorInterrogation.probabilityYes : 1 - monitorInterrogation.probabilityYes) * 100).toFixed(1) + '%' : 'not-evaluated') +
+                    ' · verdict=' + (review?.verdict || 'REVIEW') +
+                    ' · details=' + JSON.stringify({
+                      matchupGrade: monitorInterrogation.matchupGrade || null,
+                      summary: monitorInterrogation.summary || monitorInterrogation.verdictReason || '',
+                      reasoning: monitorInterrogation.reasoning || [],
+                      risks: monitorInterrogation.risks || [],
+                      missingData: monitorInterrogation.missingData || [],
+                      scoreboard: monitorInterrogation.scoreboard || null,
+                      injuryContext: monitorInterrogation.injuryContext || monitorInterrogation.injuryImpact || null,
+                      opponentPercentile: monitorInterrogation.opponentPercentile ?? null,
+                      motivationAdjustmentPoints: monitorInterrogation.motivationAdjustmentPoints ?? null,
+                    }),
+                }]);
                 const finalProbabilityYes = Number(review?.interrogation?.probabilityYes);
                 const finalSideProbability = Number.isFinite(finalProbabilityYes)
                   ? (side === 'YES' ? finalProbabilityYes : 1 - finalProbabilityYes)
@@ -861,7 +882,15 @@ export default function App() {
                 explanation = explanation.split(/\s+/).slice(0, 5).join(' ');
               }
             }
-          } catch (error) { console.warn('Payout-triggered probability reanalysis failed:', error); }
+          } catch (error) {
+            if (signal) await appendSystemLogs(root, [{
+              time: new Date().toLocaleTimeString(),
+              message: 'FINAL INTERROGATION FAILED · mode=monitor-reanalysis · trigger=' + signal +
+                ' · ticker=' + trade.ticker + ' · matchup=' + (trade.matchup || trade.market || '') +
+                ' · error=' + (error.message || String(error)),
+            }]).catch((logError) => console.warn('Could not save Final Interrogation diagnostic:', logError));
+            console.warn('Payout-triggered probability reanalysis failed:', error);
+          }
           const severity = signal === 'alert' ? 'alert' : 'warning';
           changed = true;
           const changeText = (changePoints >= 0 ? '+' : '') + changePoints.toFixed(1) + ' pts';
