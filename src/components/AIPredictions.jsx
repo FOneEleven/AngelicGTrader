@@ -436,22 +436,6 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       };
       try {
         const currentSeason = new Date().getFullYear();
-        // Read persisted model outputs inside this run. React state may still be
-        // settling when Run Analysis is pressed immediately after metadata restore.
-        const persistedAnalysisCache = await readAnalysisCache(root);
-        const persistedAnalysisByTicker = new Map();
-        for (const [cacheKey, cacheEntry] of Object.entries(persistedAnalysisCache || {})) {
-          try {
-            const identity = JSON.parse(cacheKey);
-            const result = cacheEntry?.data;
-            if (identity?.ticker && result?.prediction) {
-              const previous = persistedAnalysisByTicker.get(identity.ticker);
-              if (!previous || Date.parse(cacheEntry.cachedAt || '') > Date.parse(previous.cachedAt || '')) {
-                persistedAnalysisByTicker.set(identity.ticker, cacheEntry);
-              }
-            }
-          } catch { /* Ignore malformed cache keys and continue restoring other lines. */ }
-        }
         const orderedPredictions = [...predictions].sort((a, b) => {
         const at = Date.parse(a.occurrenceTime || '') || Infinity;
         const bt = Date.parse(b.occurrenceTime || '') || Infinity;
@@ -487,13 +471,11 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
               entry = await setCachedTeamStats(root, key, raw);
               updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'SUCCESS · ' + league + ' · ' + p.team + ' vs ' + opponent + ' · ' + (Date.now() - startedAt) + 'ms · provider=' + (raw.provider || 'ESPN') }]);
             } catch (requestError) {
-              const reason = requestError.message || String(requestError);
-              nextErrors[p.key] = 'Statistics request failed: ' + reason;
-              updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FAILED · ' + league + ' · ' + p.team + ' vs ' + opponent + ' · ' + reason + ' · continuing with remaining ladders.' }]);
-              continue;
+              updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FAILED · ' + league + ' · ' + p.team + ' vs ' + opponent + ' · ' + (requestError.message || String(requestError)) }]);
+              throw requestError;
             }
           }
-          const stats = entry?.data;
+          const stats = entry.data;
           if (!stats?.team || stats.team.pointsPerGame == null || stats.opponent?.pointsAllowedPerGame == null || (league === 'MLB' && (!stats.weather || stats.weather.rainoutRisk === true))) {
             nextErrors[p.key] = league === 'MLB' && stats?.weather?.rainoutRisk ? 'Likely rainout: MLB market excluded.' : league === 'MLB' ? 'MLB statistics or batting-weather forecast is incomplete.' : 'ESPN response is missing team PPG or opponent PA.';
             updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'DATA CHECK FAILED · ' + p.team + ' · ' + nextErrors[p.key] + ' · provider=' + (stats?.provider || 'unknown') + ' · teamPPG=' + stats?.team?.pointsPerGame + ' · opponentPA=' + stats?.opponent?.pointsAllowedPerGame + ' · weather=' + (stats?.weather ? JSON.stringify(stats.weather) : 'missing') }]);
@@ -504,95 +486,62 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           statsForPrediction.set(p.key, stats);
         }
 
-        // Analyze complete ladders, not isolated recommended rungs. Each request
-        // contains at most five team ladders and returns one result per contract.
-        const ladderTasks = [];
+        // Only analyze the currently selected rung for each prediction row
+        // whose AI state is Pending. Ready rows and unselected rungs are untouched.
+        const pendingLineTasks = [];
         for (const p of orderedPredictions) {
           const stats = statsForPrediction.get(p.key);
           if (!stats || !p.lines?.length) continue;
+          const selectedLine = p.lines[idxFor(p)];
+          if (!selectedLine) continue;
           const league = leagueFor(p);
-          const marketsForLadder = p.lines.map((line) => ({
-            ticker: line.ticker,
-            title: p.team + ' over ' + line.line + (league === 'MLB' ? ' runs' : ' points'),
+          const market = {
+            ticker: selectedLine.ticker,
+            title: p.team + ' over ' + selectedLine.line + (league === 'MLB' ? ' runs' : ' points'),
             league, team: p.team, opponent: stats.opponent?.name || '',
-            line: line.line, yesAsk: line.yesAsk, noAsk: line.noAsk,
+            line: selectedLine.line, yesAsk: selectedLine.yesAsk, noAsk: selectedLine.noAsk,
             closeTime: p.closeTime || null,
             gameTime: p.occurrenceTime || p.gameTime || null,
-          }));
-          const cachedRows = await Promise.all(marketsForLadder.map(async (market) => {
-            const cacheKey = analysisKey(market, stats);
-            const exactCached = await getCachedAnalysis(root, cacheKey);
-            // Metadata restore matches saved model outputs by stable ticker + line,
-            // while the write-through cache key also includes the current stats.
-            // Reuse that restored result when the exact stats-version key differs;
-            // otherwise a complete restored ladder is needlessly sent back to OpenAI.
-            const restored = analyses[market.ticker];
-            const persisted = persistedAnalysisByTicker.get(market.ticker);
-            const cached = exactCached?.data?.prediction
-              ? exactCached
-              : restored?.prediction
-                ? { data: restored, cachedAt: null, restoredByTicker: true }
-                : persisted?.data?.prediction
-                  ? { ...persisted, restoredByTicker: true }
-                  : null;
-            return { market, cacheKey, cached };
-          }));
-          const allCached = cachedRows.every((row) => !!row.cached?.data?.prediction);
-          if (allCached) {
-            setBatchStatus({ phase: 'analysis-cache', message: 'Loaded the complete saved model ladder for ' + p.team + ' from metadata; no OpenAI request needed.', batch: 0, total: 0, ladders: 1, lines: marketsForLadder.length });
-            setProgress('Restoring model predictions from cache: ' + p.team);
-            for (const row of cachedRows) nextAnalyses[row.market.ticker] = row.cached.data;
-            updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'ANALYSIS CACHE HIT · ' + league + ' · ' + p.team + ' · complete ladder=' + marketsForLadder.length + ' lines' }]);
+          };
+          const cacheKey = analysisKey(market, stats);
+          const exactCached = await getCachedAnalysis(root, cacheKey);
+          const restored = analyses[market.ticker];
+          const cached = exactCached?.data?.prediction ? exactCached : restored?.prediction ? { data: restored } : null;
+          if (cached) {
+            nextAnalyses[market.ticker] = cached.data;
             continue;
           }
-          const pendingLines = cachedRows.filter((row) => !row.cached?.data?.prediction).length;
-          setBatchStatus({ phase: 'analysis-internet', message: 'Saved analysis is incomplete for ' + p.team + '; this ladder is queued for internet batch processing.', batch: 0, total: 0, ladders: 1, lines: pendingLines });
-          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'PENDING AI LADDER QUEUED · ' + league + ' · ' + p.team + ' · missing model lines=' + pendingLines + ' · ladder lines=' + marketsForLadder.length }]);
-          ladderTasks.push({
-            predictionKey: p.key, league, team: p.team,
-            opponent: stats.opponent?.name || '',
-            closeTime: p.closeTime || null,
-            gameTime: p.occurrenceTime || p.gameTime || null,
-            markets: marketsForLadder,
+          pendingLineTasks.push({
+            predictionKey: p.key, league, team: p.team, market, cacheKey,
             teamStats: { ...stats.team, modelInputs: stats.modelInputs, recentGames: stats.recentGames, dataQuality: stats.dataQuality },
             opponentStats: stats.opponent,
             context: league === 'MLB'
               ? { source: stats.provider, season: stats.season, statisticsFetchedAt: stats.fetchedAt, mlb: { weather: stats.weather, schedule: stats.schedule, modelInputs: stats.modelInputs, dataQuality: stats.dataQuality } }
               : { source: 'ESPN', season: stats.season, seasonType: stats.seasonType, statisticsFetchedAt: stats.fetchedAt },
-            cacheRows: cachedRows,
           });
         }
-        let completedLadders = 0;
         let completedLines = Object.keys(nextAnalyses).length;
-        if (ladderTasks.length) setBatchStatus({ phase: 'analysis-internet', message: 'Sending uncached ladders to OpenAI in batches of up to five.', batch: 0, total: Math.ceil(ladderTasks.length / 5), ladders: ladderTasks.length, lines: ladderTasks.reduce((sum, item) => sum + item.markets.length, 0) });
-        for (let offset = 0; offset < ladderTasks.length; offset += 5) {
+        if (pendingLineTasks.length) {
+          setBatchStatus({ phase: 'analysis-internet', message: 'Analyzing Pending selected lines individually.', batch: 0, total: pendingLineTasks.length, ladders: pendingLineTasks.length, lines: pendingLineTasks.length });
+        }
+        for (let index = 0; index < pendingLineTasks.length; index += 1) {
           if (cancelled) return;
-          const batch = ladderTasks.slice(offset, offset + 5);
-          const batchNumber = Math.floor(offset / 5) + 1;
-          const batchLines = batch.reduce((sum, item) => sum + item.markets.length, 0);
-          const batchTotal = Math.ceil(ladderTasks.length / 5);
-          setProgress('Internet batch processing · ' + batchNumber + ' / ' + batchTotal);
-          setBatchStatus({ phase: 'analysis-internet', message: 'OpenAI is processing uncached market ladders from the internet.', batch: batchNumber, total: batchTotal, ladders: batch.length, lines: batchLines });
-          setBatchStatus({ phase: 'sending', message: 'Request sent to AnalyzeMarket; waiting for OpenAI results.', batch: batchNumber, total: batchTotal, ladders: batch.length, lines: batchLines });
-          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'BATCH REQUEST SENT · batch ' + batchNumber + '/' + batchTotal + ' · ladders=' + batch.length + ' · lines=' + batchLines }]);
-          const responseMap = await analyzeMarketBatch(batch.map(({ cacheRows, ...ladder }) => ladder));
-          setBatchStatus({ phase: 'received', message: 'Response received; validating and caching every line.', batch: batchNumber, total: batchTotal, ladders: batch.length, lines: batchLines });
-          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'BATCH RESPONSE RECEIVED · batch ' + batchNumber + '/' + batchTotal + ' · returned ticker results=' + responseMap.size }]);
-          for (const ladder of batch) {
-            for (const row of ladder.cacheRows) {
-              const data = responseMap.get(row.market.ticker);
-              if (!data) throw new Error('Batch analysis omitted ' + row.market.ticker);
-              await setCachedAnalysis(root, row.cacheKey, data);
-              nextAnalyses[row.market.ticker] = data;
-              completedLines += 1;
-            }
-            completedLadders += 1;
-          }
-          if (!cancelled) {
-            setProgress('OpenAI ladder analysis: ' + completedLadders + ' / ' + ladderTasks.length + ' ladders · ' + completedLines + ' lines');
-            setBatchStatus({ phase: 'complete', message: 'Batch received, validated, and cached successfully.', batch: batchNumber, total: batchTotal, ladders: batch.length, lines: batchLines });
-            updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'BATCH COMPLETE · batch ' + batchNumber + '/' + batchTotal + ' · cached=' + batchLines + ' lines' }]);
-          }
+          const task = pendingLineTasks[index];
+          const batchNumber = index + 1;
+          setProgress('Analyzing Pending line ' + batchNumber + ' / ' + pendingLineTasks.length + ' · ' + task.market.ticker);
+          setBatchStatus({ phase: 'sending', message: 'Sending one Pending line to AnalyzeMarket.', batch: batchNumber, total: pendingLineTasks.length, ladders: 1, lines: 1 });
+          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'PENDING LINE ANALYSIS SENT · ' + task.league + ' · ' + task.market.ticker }]);
+          const data = await analyzeMarket({
+            market: task.market,
+            teamStats: task.teamStats,
+            opponentStats: task.opponentStats,
+            context: task.context,
+          });
+          await setCachedAnalysis(root, task.cacheKey, data);
+          nextAnalyses[task.market.ticker] = data;
+          completedLines += 1;
+          setBatchStatus({ phase: 'complete', message: 'Pending line is Ready.', batch: batchNumber, total: pendingLineTasks.length, ladders: 1, lines: 1 });
+          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'PENDING LINE READY · ' + task.market.ticker }]);
         }
         if (cancelled) return;
         setBatchStatus({ phase: 'qualifying', message: 'Market ladders are ready. Locating qualifying matches and evaluating every eligible line.', batch: 0, total: 0, ladders: ladderTasks.length, lines: Object.keys(nextAnalyses).length });
