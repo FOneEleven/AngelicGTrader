@@ -1232,15 +1232,17 @@ export default function App() {
           const walletExposure = Math.abs(Number(walletPosition?.market_exposure_dollars ?? walletPosition?.market_exposure ?? 0));
           const walletSide = walletContracts < 0 ? 'NO' : walletContracts > 0 ? 'YES' : '';
           const walletMatched = walletMatchKeys.has(commitmentKey) && walletSide === side && walletExposure > 0;
-          const walletPositionValue = walletMatched ? Math.round(Math.abs(walletContracts) * buyoutQuote * 100) / 100 : null;
+          const groupStake = Math.max(0, Number(commitmentGroups.get(commitmentKey) || positionStake));
+          const allocationRatio = groupStake > 0 ? Math.min(1, positionStake / groupStake) : 1;
+          const walletPositionValue = walletMatched ? Math.round(Math.abs(walletContracts) * buyoutQuote * allocationRatio * 100) / 100 : null;
           const paperPositionValue = positionStake > 0 && entryPrice > 0
             ? Math.round(positionStake * (buyoutQuote / entryPrice) * 100) / 100
             : positionStake > 0 ? Math.round(positionStake * payoutMultiple * 100) / 100 : null;
           const positionValue = walletPositionValue ?? (trade.paper === true ? paperPositionValue : null);
-          const maxPayout = walletMatched ? Math.round(Math.abs(walletContracts) * 100) / 100
+          const maxPayout = walletMatched ? Math.round(Math.abs(walletContracts) * allocationRatio * 100) / 100
             : (trade.paper === true && entryPrice > 0 ? Math.round((positionStake / entryPrice) * 100) / 100 : null);
-          const positionCostBasis = walletMatched ? walletExposure : positionStake;
-          const walletFees = walletMatched ? Math.max(0, Number(walletPosition.fees_paid_dollars ?? 0)) : 0;
+          const positionCostBasis = walletMatched ? walletExposure * allocationRatio : positionStake;
+          const walletFees = walletMatched ? Math.max(0, Number(walletPosition.fees_paid_dollars ?? 0)) * allocationRatio : 0;
           const updatedMetadata = {
             buyoutQuote, buyoutPayoutMultiple: payoutMultiple, buyoutChangePoints: changePoints,
             buyoutPositionValue: positionValue,
