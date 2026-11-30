@@ -753,6 +753,25 @@ export default function App() {
         // result takes precedence; scoreboard FINAL is the fallback for closed markets
         // whose settlement result has not propagated yet.
         const dashboardRecords = await readDashboardRecords(root);
+        const underReviewRecords = dashboardRecords.filter((record) => record.isQualifiedCandidate === true && (
+          String(record.finalVerdict || '').toUpperCase() === 'REVIEW' ||
+          ['review', 'under-review', 'under review', 'qualified-review'].includes(String(record.status || '').toLowerCase())
+        ));
+        const moneyLineMonitorRecords = dashboardRecords.filter((record) =>
+          record.isQualifiedCandidate === true &&
+          record.marketType === 'moneyline-record' &&
+          record.ticker &&
+          !['closed', 'resolved', 'settled', 'final', 'won', 'lost'].includes(String(record.status || '').toLowerCase())
+        );
+        const tickers = [...new Set([...work.map(({ trade }) => trade.ticker), ...underReviewRecords.map((record) => record.ticker), ...moneyLineMonitorRecords.map((record) => record.ticker)].filter(Boolean))];
+        const marketByTicker = new Map();
+        try {
+          const markets = await fetchMarketResolutions(tickers);
+          markets.forEach((market) => marketByTicker.set(market.ticker, market));
+        } catch (error) {
+          console.warn('Kalshi market resolution lookup failed:', error);
+        }
+
         const historicalRecords = await readAllRecords(root);
         const finalGroups = new Map();
         const finalizedMoneyLineIds = new Set();
@@ -817,25 +836,6 @@ export default function App() {
         const finalizedWinningRecords = (await readAllRecords(root)).filter((record) => String(record.resolvedOutcome || '').toUpperCase() === 'WON' && record.resolvedWinningTicker === record.ticker && record.resolvedWinningProbability != null && Number.isFinite(Number(record.resolvedWinningProbability)));
         setResolvedWinCount(finalizedWinningRecords.length);
         setAverageModelProbabilityWin(finalizedWinningRecords.length ? finalizedWinningRecords.reduce((sum, record) => sum + Number(record.resolvedWinningProbability), 0) / finalizedWinningRecords.length : null);
-        const underReviewRecords = dashboardRecords.filter((record) => record.isQualifiedCandidate === true && (
-          String(record.finalVerdict || '').toUpperCase() === 'REVIEW' ||
-          ['review', 'under-review', 'under review', 'qualified-review'].includes(String(record.status || '').toLowerCase())
-        ));
-        const moneyLineMonitorRecords = dashboardRecords.filter((record) =>
-          record.isQualifiedCandidate === true &&
-          record.marketType === 'moneyline-record' &&
-          record.ticker &&
-          !['closed', 'resolved', 'settled', 'final', 'won', 'lost'].includes(String(record.status || '').toLowerCase())
-        );
-        const tickers = [...new Set([...work.map(({ trade }) => trade.ticker), ...underReviewRecords.map((record) => record.ticker), ...moneyLineMonitorRecords.map((record) => record.ticker)].filter(Boolean))];
-        const marketByTicker = new Map();
-        try {
-          const markets = await fetchMarketResolutions(tickers);
-          markets.forEach((market) => marketByTicker.set(market.ticker, market));
-        } catch (error) {
-          console.warn('Kalshi market resolution lookup failed:', error);
-        }
-
         const buyoutState = await readBuyoutMonitorState(root);
         let buyoutStateChanged = false;
         const monitorItems = [
