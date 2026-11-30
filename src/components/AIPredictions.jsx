@@ -120,7 +120,7 @@ function analysisKey(market, stats) {
   });
 }
 
-export default function AIPredictions({ dataFolder, onActivity, onNavigate, scanRequest, onQueueSelection, onScanResolved, onAnalyzePiece, autoPlayActive = false }) {
+export default function AIPredictions({ dataFolder, onActivity, onNavigate, scanRequest, onQueueSelection, onScanResolved, onAnalyzePiece, autoPlayActive = false, onDashboardRecordSaved }) {
   const [markets, setMarkets] = useState([]);
   const [marketsLoaded, setMarketsLoaded] = useState(false);
   const [trades, setTrades] = useState([]);
@@ -649,7 +649,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             closeTime: record.closeTime || null,
             lines: [],
           };
-          const line = livePrediction?.lines?.find((item) => item.ticker === record.ticker) || savedRung || {
+          let line = livePrediction?.lines?.find((item) => item.ticker === record.ticker) || savedRung || {
             ticker: record.ticker, line: record.line ?? record.marketLine,
             yesAsk: record.yesAsk, noAsk: record.noAsk,
           };
@@ -669,22 +669,65 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           const stats = statsEntry?.data;
           if (!stats?.team || !stats?.opponent) throw new Error('Current team and opponent statistics are not available for this matchup.');
           const side = String(record.side || 'YES').toUpperCase();
-          const liveRungProbabilityYesRaw = analyses[line.ticker]?.prediction?.probabilityYes ??
-            savedRung?.modelAnalysis?.prediction?.probabilityYes ?? savedRung?.modelProbabilityYes;
-          const liveRungProbabilityYes = liveRungProbabilityYesRaw == null ? NaN : Number(liveRungProbabilityYesRaw);
-          const storedProbabilityRaw = record.modelProbability ?? record.probability;
-          const storedProbabilityNumber = storedProbabilityRaw == null ? NaN : Number(storedProbabilityRaw);
-          const storedProbability = Number.isFinite(storedProbabilityNumber)
-            ? (storedProbabilityNumber > 1 ? storedProbabilityNumber / 100 : storedProbabilityNumber)
-            : NaN;
+          // A single-line review refreshes the entire saved matchup ladder first.
+          // Final Interrogation remains scoped to the selected ticker below.
+          const freshMarkets = await fetchSportsMarkets();
+          const ladderSource = livePrediction?.lines?.length
+            ? livePrediction.lines
+            : (Array.isArray(record.ladderLines) && record.ladderLines.length ? record.ladderLines : [line]);
+          const refreshedLadderMarkets = ladderSource.map((rung) => {
+            const quote = freshMarkets.find((item) => item.ticker === rung.ticker);
+            return {
+              ticker: rung.ticker,
+              title: prediction.team + ' over ' + rung.line + (league === 'MLB' ? ' runs' : ' points'),
+              league, team: prediction.team, opponent: stats.opponent?.name || '',
+              line: rung.line,
+              yesAsk: Number(quote?.yesAsk ?? rung.yesAsk),
+              noAsk: Number(quote?.noAsk ?? rung.noAsk),
+              closeTime: prediction.closeTime || record.closeTime || null,
+              gameTime: prediction.occurrenceTime || prediction.gameTime || null,
+            };
+          });
+          const ladderRequest = {
+            predictionKey: prediction.key,
+            league, team: prediction.team, opponent: stats.opponent?.name || '',
+            closeTime: prediction.closeTime || record.closeTime || null,
+            gameTime: prediction.occurrenceTime || prediction.gameTime || null,
+            markets: refreshedLadderMarkets,
+            teamStats: { ...stats.team, modelInputs: stats.modelInputs, recentGames: stats.recentGames, dataQuality: stats.dataQuality },
+            opponentStats: stats.opponent,
+            context: league === 'MLB'
+              ? { source: stats.provider, season: stats.season, statisticsFetchedAt: stats.fetchedAt, mlb: { weather: stats.weather, schedule: stats.schedule, modelInputs: stats.modelInputs, dataQuality: stats.dataQuality } }
+              : { source: 'ESPN', season: stats.season, seasonType: stats.seasonType, statisticsFetchedAt: stats.fetchedAt },
+          };
+          setProgress('Reanalyzing complete ladder · ' + prediction.team + ' · ' + refreshedLadderMarkets.length + ' lines');
+          setBatchStatus({ phase: 'analysis-internet', message: 'OpenAI is reanalyzing every rung in the selected matchup ladder.', batch: 1, total: 1, ladders: 1, lines: refreshedLadderMarkets.length });
+          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'SINGLE-LINE REQUEST · refreshing complete ladder · matchup=' + prediction.team + ' vs ' + opponent + ' · lines=' + refreshedLadderMarkets.length }]);
+          const ladderResponse = await analyzeMarketBatch([ladderRequest]);
+          const ladderAnalysisByTicker = new Map();
+          for (const rungMarket of refreshedLadderMarkets) {
+            const rungAnalysis = ladderResponse.get(rungMarket.ticker);
+            if (!rungAnalysis?.prediction) throw new Error('Complete ladder analysis omitted ' + rungMarket.ticker + '. No partial ladder update was saved.');
+            ladderAnalysisByTicker.set(rungMarket.ticker, rungAnalysis);
+            await setCachedAnalysis(root, analysisKey(rungMarket, stats), rungAnalysis);
+          }
+          const refreshedLadderLines = refreshedLadderMarkets.map((rungMarket) => {
+            const prior = ladderSource.find((item) => item.ticker === rungMarket.ticker) || {};
+            const rungAnalysis = ladderAnalysisByTicker.get(rungMarket.ticker);
+            const yesProbability = Number(rungAnalysis.prediction.probabilityYes);
+            return {
+              ...prior, ...rungMarket,
+              modelProbabilityYes: Number.isFinite(yesProbability) && yesProbability >= 0 && yesProbability <= 1 ? yesProbability : null,
+              modelAnalysis: rungAnalysis,
+            };
+          });
+          const selectedAnalysis = ladderAnalysisByTicker.get(record.ticker);
+          line = refreshedLadderLines.find((item) => item.ticker === record.ticker) || line;
+          const liveRungProbabilityYes = Number(selectedAnalysis?.prediction?.probabilityYes);
           const probability = Number.isFinite(liveRungProbabilityYes) && liveRungProbabilityYes >= 0 && liveRungProbabilityYes <= 1
             ? (side === 'NO' ? 1 - liveRungProbabilityYes : liveRungProbabilityYes)
-            : Number.isFinite(storedProbability) && storedProbability >= 0 && storedProbability <= 1
-              ? storedProbability
-              : null;
-          // Refresh the selected ticker immediately before Final Interrogation so
-          // both contracts are saved from the same live market snapshot.
-          const freshMarkets = await fetchSportsMarkets();
+            : null;
+          if (probability == null) throw new Error('The selected rung did not return a valid probability from the refreshed ladder analysis.');
           const freshMarket = freshMarkets.find((item) => item.ticker === record.ticker) || null;
           const liveYesAsk = Number(freshMarket?.yesAsk ?? line.yesAsk);
           const liveNoAsk = Number(freshMarket?.noAsk ?? line.noAsk);
@@ -695,8 +738,8 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             : Number.isFinite(storedPrice) && storedPrice > 0
               ? storedPrice / 100
               : askFor(line, side);
-          if (probability == null || probability < 0 || probability > 1 || ask == null || ask <= 0 || ask >= 1) {
-            throw new Error('The saved line probability or executable price is invalid. Run the normal ladder analysis first.');
+          if (ask == null || ask <= 0 || ask >= 1) {
+            throw new Error('The selected line has no valid executable price after the ladder refresh.');
           }
           const market = {
             ticker: line.ticker,
@@ -761,6 +804,8 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             finalEdge: finalProbabilityEvaluated ? finalSideProbability - ask : null,
             finalInterrogation: review, finalInterrogatedAt: analyzedAt,
             singleLineAnalyzedAt: analyzedAt, analysisBlocked: false,
+            ladderLines: refreshedLadderLines,
+            baselineAnalysis: selectedAnalysis?.prediction || null,
             status: 'qualified-' + String(verdict).toLowerCase(),
             modelProbability: probability, marketProbability: ask, edge: probability - ask,
             price: Math.round(ask * 100),
@@ -789,8 +834,8 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           };
           updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FINAL INTERROGATION · ' + JSON.stringify(diagnostic) }]);
           onActivity?.('SINGLE_LINE_ANALYSIS', record.ticker + ' ' + side + ' final-interrogated · verdict=' + verdict);
-          setProgress('Final interrogation complete · ' + verdict + '. The individual line was updated; no ladder analysis or game selection was run.');
-          setBatchStatus({ phase: 'complete', message: 'Only this line was final-interrogated and its probability was saved.', batch: 1, total: 1, ladders: 1, lines: 1 });
+          setProgress('Complete ladder analysis refreshed (' + refreshedLadderLines.length + ' lines); selected line Final Interrogation returned ' + verdict + '.');
+          setBatchStatus({ phase: 'complete', message: 'Complete ladder analysis and selected-line Final Interrogation saved.', batch: 1, total: 1, ladders: 1, lines: refreshedLadderLines.length });
           finishScan({ profileId: seasonProfile.id, selected: false, targetRecordId: record.id, postAction: scanRequest.postAction || { type: 'default' }, reason: 'single-line-analysis-complete' });
         } catch (error) {
           const failureMessage = error.message || 'Single-line final interrogation failed';
@@ -1239,6 +1284,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       }
       setDashboardRecordIds(saved.filter((item) => item.source === 'ai-prediction-record').map((item) => item.id));
       onActivity?.('PREDICTION_RECORDED', side + ' ' + candidate.market + ' · ' + Math.round(probability * 100) + '% · saved to Dashboard');
+      onDashboardRecordSaved?.(candidate.id);
     } catch (e) { setError(e.message || 'Could not record dashboard ladder'); }
     finally { recordingLaddersRef.current.delete(recordingKey); setBusy(false); }
   }
