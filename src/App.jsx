@@ -16,7 +16,7 @@ import GameDay from './components/GameDay';
 import PredictionHistory from './components/PredictionHistory';
 import SeasonPieceEntry from './components/SeasonPieceEntry';
 import { readSettings, writeSettings, readDashboardRecords, readAllRecords, deleteTrade, listSeasonProfiles, updateSeasonProfile, advanceSeasonWeek, readSeasonTrades, appendTrade, clearDashboardRecords, readPlayBox, writePlayBox, updateTradeRecord, updateQualifiedCandidate, archiveInactivePiece, confirmedWalletReturns, reserveSeasonPiece, readNotifications, markNotificationChecked, addNotification, readBuyoutMonitorState, writeBuyoutMonitorState } from './lib/dataModel';
-import { readCache, isCacheFresh, appendCacheBatch } from './lib/marketCache';
+import { readCache, isCacheFresh, appendCacheBatch, upsertCacheMarkets } from './lib/marketCache';
 import { calculateTradeSettlementReturn } from './lib/settlement.js';
 import { fetchSportsMarkets, submitKalshiOrders, fetchGameScoreResolutions, fetchMarketResolutions, fetchKalshiOrderStatuses, fetchKalshiPositions } from './lib/kalshi';
 import { fetchTeamStatistics } from './lib/sportsStats';
@@ -1044,6 +1044,9 @@ export default function App() {
         try {
           const markets = await fetchMarketResolutions(tickers);
           markets.forEach((market) => marketByTicker.set(market.ticker, market));
+          // Keep the shared market cache aligned with every monitored ticker,
+          // including committed rungs that were not in the scanner's last batch.
+          if (!cancelled && markets.length) await upsertCacheMarkets(root, markets);
         } catch (error) {
           console.warn('Kalshi market resolution lookup failed:', error);
         }
@@ -1207,13 +1210,19 @@ export default function App() {
           const quoteMarket = marketByTicker.get(trade.ticker);
           if (!quoteMarket) continue;
           const side = String(trade.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
-          const ask = Number(side === 'NO' ? quoteMarket.noAsk : quoteMarket.yesAsk);
-          const bid = Number(side === 'NO' ? quoteMarket.noBid : quoteMarket.yesBid);
-          if (!Number.isFinite(ask) || ask <= 0 || ask >= 1) continue;
-          const buyoutQuote = Number.isFinite(bid) && bid > 0 ? bid : ask;
-          const payoutMultiple = 1 / ask;
+          const rawAsk = side === 'NO' ? quoteMarket.noAsk : quoteMarket.yesAsk;
+          const rawBid = side === 'NO' ? quoteMarket.noBid : quoteMarket.yesBid;
+          const ask = rawAsk == null || rawAsk === '' ? NaN : Number(rawAsk);
+          const bid = rawBid == null || rawBid === '' ? NaN : Number(rawBid);
+          const askValid = Number.isFinite(ask) && ask > 0 && ask < 1;
+          const bidValid = Number.isFinite(bid) && bid >= 0 && bid < 1;
+          // A missing/closed ask must not suppress a valid bid-side position update.
+          if (!askValid && !bidValid) continue;
+          const buyoutQuote = bidValid ? bid : ask;
+          const payoutMultiple = askValid ? 1 / ask : null;
           const key = String(trade.ticker) + '|' + side;
           const previous = buyoutState[key] || {};
+          const effectivePayoutMultiple = effectivePayoutMultiple ?? (Number(previous.effectivePayoutMultiple) || (buyoutQuote > 0 ? 1 / buyoutQuote : 1));
           const previousWindowAt = Date.parse(previous.windowStartedAt || '');
           const windowExpired = !Number.isFinite(previousWindowAt) || Date.now() - previousWindowAt >= 2 * 60 * 60 * 1000;
           const windowStartQuote = windowExpired ? (previous.buyoutQuote == null ? buyoutQuote : Number(previous.buyoutQuote)) : Number(previous.windowStartQuote ?? previous.buyoutQuote ?? buyoutQuote);
@@ -1230,7 +1239,7 @@ export default function App() {
           const riskSetting = item.profile?.riskByWorthCondition?.[worthCondition] || item.profile?.riskPreference || trade.risk || 'balanced';
           const probabilityFloor = trade.marketType === 'moneyline-record' ? 0.90 : (riskSetting === 'probability' ? 0.97 : riskSetting === 'value' ? 0.93 : 0.95);
           const highProbability = Number.isFinite(probability) && probability >= probabilityFloor;
-          const signal = highProbability && payoutMultiple >= 1.03 && deltaPoints >= 5
+          const signal = highProbability && effectivePayoutMultiple >= 1.03 && deltaPoints >= 5
             ? (deltaPoints >= 6 ? 'alert' : 'warning') : '';
           const previousSignalAt = Date.parse(previous.lastSignalAt || '');
           const previousSignalFresh = Number.isFinite(previousSignalAt) && Date.now() - previousSignalAt < 2 * 60 * 60 * 1000;
@@ -1248,14 +1257,14 @@ export default function App() {
           const walletPositionValue = walletMatched && Number.isFinite(bid) && bid > 0 ? Math.round(Math.abs(walletContracts) * bid * allocationRatio * 100) / 100 : null;
           const paperPositionValue = positionStake > 0 && entryPrice > 0
             ? Math.round(positionStake * (buyoutQuote / entryPrice) * 100) / 100
-            : positionStake > 0 ? Math.round(positionStake * payoutMultiple * 100) / 100 : null;
+            : positionStake > 0 ? Math.round(positionStake * effectivePayoutMultiple * 100) / 100 : null;
           const positionValue = walletPositionValue ?? (trade.paper === true ? paperPositionValue : null);
           const maxPayout = walletMatched ? Math.round(Math.abs(walletContracts) * allocationRatio * 100) / 100
             : (trade.paper === true && entryPrice > 0 ? Math.round((positionStake / entryPrice) * 100) / 100 : null);
           const positionCostBasis = walletMatched && walletExposure > 0 ? walletExposure * allocationRatio : positionStake;
           const walletFees = walletMatched ? Math.max(0, Number(walletPosition.fees_paid_dollars ?? 0)) * allocationRatio : 0;
           const updatedMetadata = {
-            buyoutQuote, buyoutPayoutMultiple: payoutMultiple, buyoutChangePoints: changePoints,
+            buyoutQuote, buyoutPayoutMultiple: effectivePayoutMultiple, buyoutChangePoints: changePoints,
             buyoutPositionValue: positionValue,
             buyoutPositionDiff: positionValue == null ? null : Math.round((positionValue - positionCostBasis - walletFees) * 100) / 100,
             buyoutMaxPayout: maxPayout,
@@ -1269,7 +1278,7 @@ export default function App() {
             slowPaceExplanation: previousSignalFresh ? (previous.lastExplanation || 'Pacing review pending') : '',
             buyoutCheckedAt: new Date().toISOString(),
           };
-          buyoutState[key] = { ...previous, buyoutQuote, payoutMultiple, arrow, changePoints, windowStartQuote, windowStartedAt: windowExpired ? new Date().toISOString() : previous.windowStartedAt };
+          buyoutState[key] = { ...previous, buyoutQuote, effectivePayoutMultiple, arrow, changePoints, windowStartQuote, windowStartedAt: windowExpired ? new Date().toISOString() : previous.windowStartedAt };
           buyoutStateChanged = true;
           if (item.source === 'trade') await updateTradeRecord(root, trade.id, updatedMetadata).catch(() => {});
           else await updateQualifiedCandidate(root, trade.id, updatedMetadata).catch(() => {});
