@@ -328,10 +328,10 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       `LADDER OMISSION REPORT · ${new Date().toLocaleString()} · ${markets.length} cached markets · ${omittedLadders.length} affected ladders · ${omittedLadders.reduce((sum, group) => sum + group.omitted.length, 0)} omitted contracts`,
       ...(lines.length ? lines : ['No team-total contracts were omitted by eligibility filters.']),
     ];
-    const signature = report.join('\\n');
+    const signature = report.join('\n');
     if (omissionDebugSignatureRef.current === signature) return;
     omissionDebugSignatureRef.current = signature;
-    updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: report.join('\\n') }]);
+    updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: report.join('\n') }]);
   }, [marketsLoaded, markets, omittedLadders]);
 
   const predictionDatasetSignature = JSON.stringify({ predictions: predictions.map((p) => ({ key: p.key, event: p.event, opponent: eventOpponent(markets, p.event, p.team), gameTime: p.occurrenceTime || null, lines: p.lines.map((line) => [line.ticker, line.line, line.yesAsk, line.noAsk]), recommended: p.recommended?.ticker || null })) });
