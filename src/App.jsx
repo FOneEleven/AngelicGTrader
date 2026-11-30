@@ -1340,7 +1340,7 @@ export default function App() {
           team: trade.team, opponent: trade.opponent || inferredOpponentFromMatchup(trade),
           line: trade.line, side: trade.side,
           gameTime: trade.gameTime || trade.occurrenceTime || trade.eventTime ||
-            trade.resolutionDetails?.scoreboard?.eventStartTime || '';
+            trade.resolutionDetails?.scoreboard?.eventStartTime || null,
         }));
         const scoreByTicker = new Map();
         try {
