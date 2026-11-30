@@ -107,8 +107,8 @@ const teamMatches = (names, target) => {
 };
 
 function marketTeamLabel(market = {}) {
-  const label = String(market.subtitle || market.title || '').replace(/^Will\\s+(?:the\\s+)?/i, '').replace(/\\s+score\\s+over\\s+/i, ' over ');
-  return label.match(/^(.+?)\\s+over\\s+[\\d.]+/i)?.[1]?.trim() || '';
+  const label = String(market.subtitle || market.title || '').replace(/^Will\s+(?:the\s+)?/i, '').replace(/\s+score\s+over\s+/i, ' over ');
+  return label.match(/^(.+?)\s+over\s+[\d.]+/i)?.[1]?.trim() || '';
 }
 
 async function enrichScheduledOccurrences(markets = []) {
