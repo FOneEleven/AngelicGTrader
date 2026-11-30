@@ -85,7 +85,7 @@ function scoreboardForRecord(item = {}) {
 }
 function normalizedTeamName(value) { return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
 function inferredOpponentFromMatchup(trade = {}) {
-  const parts = String(trade.matchup || trade.event || '').split(/\\s+(?:vs\\.?|at)\\s+/i);
+  const parts = String(trade.matchup || trade.event || '').split(/\s+(?:vs\.?|at)\s+/i);
   if (parts.length !== 2) return '';
   const team = normalizedTeamName(trade.team);
   if (!team) return '';
