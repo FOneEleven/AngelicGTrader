@@ -328,7 +328,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             ticker: line.ticker,
             title: p.team + ' over ' + line.line + (league === 'MLB' ? ' runs' : ' points'),
             league, team: p.team, opponent: stats.opponent?.name || '',
-            line: line.line, yesAsk: Number.isFinite(liveYesAsk) ? liveYesAsk : line.yesAsk, noAsk: Number.isFinite(liveNoAsk) ? liveNoAsk : line.noAsk,
+            line: line.line, yesAsk: line.yesAsk ?? null, noAsk: line.noAsk ?? null,
             closeTime: p.closeTime || null,
             gameTime: p.occurrenceTime || p.gameTime || null,
           };
@@ -365,7 +365,14 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
         message: 'METADATA RESTORE · loaded ' + restoredCount + ' analyzed ladder lines and ' + Object.keys(restoredStats).length + ' team-stat records · no network analysis requests made.'
       }]);
     })().catch((error) => {
-      if (!cancelled) updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'METADATA RESTORE FAILED · ' + (error.message || String(error)) }]);
+      if (!cancelled) {
+        const message = error?.message || String(error);
+        setBusy(false);
+        setProgress('');
+        setBatchStatus({ phase: 'error', message: 'Saved analysis restore failed: ' + message, batch: 0, total: 0, ladders: 0, lines: 0 });
+        setError('Saved analysis restore failed: ' + message);
+        updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'METADATA RESTORE FAILED · ' + message }]);
+      }
     });
     return () => { cancelled = true; };
   }, [root, marketsLoaded, predictionDatasetSignature, seasonProfile?.id, scanRequest?.requestId]);
