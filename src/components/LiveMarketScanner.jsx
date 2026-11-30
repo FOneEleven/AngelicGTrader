@@ -148,8 +148,8 @@ export default function LiveMarketScanner({ dataFolder, onActivity, onNavigate }
   }, [markets, batch]);
 
   const rows = useMemo(() => {
-    // Game-winner contracts share the same cache for AI Predictions, but remain hidden from the team-total market scanner.
-    let out = batchMarkets.filter((m) => !/^KX(NFL|NBA|MLB)GAME-/.test(String(m.ticker || '')));
+    // Game-winner contracts share the cache for moneyline workflows, but this table is the team-total scanner.
+    let out = batchMarkets.filter((m) => String(m.marketType || '').toLowerCase() !== 'moneyline');
     if (league !== 'ALL') out = out.filter((m) => leagueOf(m.ticker) === league);
     if (minOI > 0) out = out.filter((m) => m.openInterest >= minOI);
     if (query.trim()) {
