@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Radar, RefreshCw, ExternalLink, Search, Trash2, BrainCircuit, Plus, CheckCircle2 } from 'lucide-react';
 import { fetchSportsMarkets } from '../lib/kalshi';
 import {
-  readCache, isCacheFresh, appendCacheBatch, clearCache, listCacheBatches,
+  readCache, appendCacheBatch, clearCache, listCacheBatches,
 } from '../lib/marketCache';
 import { readAIPredictionSelections, writeAIPredictionSelections } from '../lib/dataModel';
 
@@ -86,9 +86,13 @@ export default function LiveMarketScanner({ dataFolder, onActivity, onNavigate }
       if (root && list.length) {
         const at = await appendCacheBatch(root, list);
         setLastFetchedAt(at);
+        setBatch('LATEST');
         await loadFromCache();
-      } else {
+      } else if (!root) {
         setMarkets(list);
+      } else {
+        // Preserve the last usable snapshot if the proxy returns an empty list.
+        await loadFromCache();
       }
       onActivity?.('SCANNER_RUN', `Scanner pulled ${list.length} sports markets`);
     } catch (e) {
@@ -98,19 +102,15 @@ export default function LiveMarketScanner({ dataFolder, onActivity, onNavigate }
     }
   }
 
-  async function ensureData({ force = false } = {}) {
-    if (!root) { await fetchFresh(); return; }
-    if (!force) {
-      const fresh = await isCacheFresh(root);
-      const had = await loadFromCache();
-      if (fresh && had) return;
-    }
+  async function ensureData() {
+    // Show the persisted snapshot immediately, but never treat cache age as a
+    // reason to skip a live Kalshi fetch. New markets/lines can appear at any
+    // time, including while older contracts remain in the historical cache.
+    if (root) await loadFromCache();
     await fetchFresh();
   }
 
   useEffect(() => {
-    if (!root) { ensureData(); return; }
-    readAIPredictionSelections(root).then(setSelections).catch(() => {});
     ensureData();
   }, [root]);
 
@@ -143,8 +143,12 @@ export default function LiveMarketScanner({ dataFolder, onActivity, onNavigate }
   }
 
   const batchMarkets = useMemo(() => {
-    if (batch === 'LATEST' || !batch) return markets;
-    return markets.filter((m) => m.fetchedAt === batch);
+    if (batch !== 'LATEST' && batch) return markets.filter((m) => m.fetchedAt === batch);
+    const latestFetchedAt = markets.reduce(
+      (latest, market) => market.fetchedAt > latest ? market.fetchedAt : latest,
+      ''
+    );
+    return latestFetchedAt ? markets.filter((market) => market.fetchedAt === latestFetchedAt) : markets;
   }, [markets, batch]);
 
   const rows = useMemo(() => {
