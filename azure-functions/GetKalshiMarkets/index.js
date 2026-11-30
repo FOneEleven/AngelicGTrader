@@ -20,10 +20,10 @@ async function fetchSeries(seriesTicker) {
   const seenCursors = new Set();
   let cursor = '';
 
-  // Kalshi can have more than 1,000 open contracts in a team-total series.
-  // Fetch every cursor page so a high-volume first page cannot hide the
-  // opposing team's ladder (for example Lakers/Houston or Wizards/Hornets).
-  for (let page = 0; page < 25; page++) {
+  // Kalshi can have many thousands of open contracts in a series. Keep
+  // paging well beyond the first 25,000 rows so later event dates are not
+  // silently omitted from the scanner's shared market cache.
+  for (let page = 0; page < 100; page++) {
     const url = new URL(`${KALSHI_BASE}/markets`);
     url.searchParams.set('series_ticker', seriesTicker);
     url.searchParams.set('status', 'open');
@@ -284,14 +284,19 @@ async function getKalshiMarketsHandler(context, req) {
     const started = Date.now();
     const raw = [];
 
-    for (const series of PRIORITY_SERIES) {
+    // Fetch each supported series concurrently. Each series still follows its
+    // own cursor chain in order, while one large league cannot delay all the
+    // other leagues from being included in this scan.
+    const seriesResults = await Promise.all(PRIORITY_SERIES.map(async (series) => {
       try {
         const markets = await fetchSeries(series);
-        raw.push(...markets.map((m) => ({ m, _series: series })));
+        return markets.map((m) => ({ m, _series: series }));
       } catch (e) {
         context.log.warn(`Series ${series} failed: ${e.message}`);
+        return [];
       }
-    }
+    }));
+    for (const markets of seriesResults) raw.push(...markets);
 
     const normalized = raw.map(({ m, _series }) => {
       const market = normalizeMarket(m);
