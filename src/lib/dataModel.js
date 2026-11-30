@@ -651,7 +651,6 @@ export async function updateTradeRecord(root, tradeId, patch) {
       if (changed) await writeText(weekDir, 'trades.txt', lines.join('\n'));
     }
   }
-  if (!updatedTrade) return null;
   const dir = await root.getDirectoryHandle(META, { create: true });
   const records = await readText(dir, 'records.txt');
   if (records) {
@@ -662,8 +661,10 @@ export async function updateTradeRecord(root, tradeId, patch) {
       let metadata = {};
       try { metadata = fields.length > 10 ? JSON.parse(fields.slice(10).join('\t')) : {}; } catch {}
       fields[4] = patch.side ?? fields[4];
+      fields[4] = patch.side ?? fields[4];
       fields[9] = patch.status ?? fields[9];
       fields.splice(10, fields.length - 10, JSON.stringify({ ...metadata, ...patch }));
+      updatedTrade = { id: fields[0], timestamp: fields[1], matchup: fields[2], market: fields[3], side: fields[4], price: fields[5], probability: fields[6], stake: fields[7], paper: fields[8] === 'paper', status: fields[9], ...metadata, ...patch };
       return fields.join('\t');
     });
     await writeText(dir, 'records.txt', lines.join('\n'));
