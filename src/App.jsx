@@ -266,61 +266,142 @@ function probabilityForStat(record = {}, rung = null, side = 'YES') {
   return probabilityFraction(sideValue);
 }
 
-function compilePredictionProbabilityStats(records = []) {
-  const allPredictions = new Map();
+function isFinalizedProbabilityRecord(record = {}) {
+  const resolution = String(record.resolutionStatus || '').toLowerCase();
+  const outcome = String(record.resolvedOutcome || record.outcome || '').toLowerCase();
+  return resolution === 'resolved' ||
+    ['won', 'lost'].includes(outcome) ||
+    scoreboardStatusCandidates(record).some((value) => /(^|_)(FINAL|COMPLETED|FULL_TIME|GAME_OVER|STATUS_FINAL)(_|$)/.test(value));
+}
+
+function isCommittedProbabilityTrade(trade = {}) {
+  return trade.source === 'play-box' || Boolean(trade.playBoxItemId) || Boolean(trade.orderGroupId);
+}
+
+function predictionLadderKey(record = {}) {
+  if (record.id) return String(record.id);
+  return [
+    String(record.league || '').toUpperCase(),
+    normalizedTeamName(record.team || record.matchup || record.event || ''),
+    normalizedTeamName(record.opponent || ''),
+    String(record.gameTime || record.occurrenceTime || record.eventStartTime || '').slice(0, 10),
+    String(record.marketType || 'team-total'),
+    String(record.seasonPieceId || ''),
+    String(record.timestamp || ''),
+  ].join('|');
+}
+
+function predictionRungs(record = {}) {
+  return Array.isArray(record.ladderLines) && record.ladderLines.length ? record.ladderLines : [record];
+}
+
+function probabilityYesForRung(record = {}, rung = null) {
+  const direct = probabilityFraction(
+    rung?.modelProbabilityYes ??
+    rung?.modelAnalysis?.prediction?.probabilityYes ??
+    record.finalProbabilityYes ??
+    record.initialFinalProbabilityYes ??
+    record.baselineAnalysis?.probabilityYes
+  );
+  if (direct != null) return direct;
+  const selectedSide = String(record.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
+  const selectedProbability = probabilityFraction(
+    rung?.initialFinalSideProbability ??
+    rung?.finalSideProbability ??
+    rung?.sideProbability ??
+    rung?.modelProbability ??
+    rung?.probability ??
+    record.initialFinalSideProbability ??
+    record.finalSideProbability ??
+    record.modelProbability ??
+    record.probability
+  );
+  return selectedProbability == null ? null : (selectedSide === 'NO' ? 1 - selectedProbability : selectedProbability);
+}
+
+function finalTeamScoreForPrediction(record = {}) {
+  const saved = Number(record.resolvedTeamScore);
+  if (Number.isFinite(saved)) return saved;
+  const scoreboard = scoreboardForRecord(record);
+  if (!scoreboard) return NaN;
+  return scoreForRecordTeam(scoreboard, record.team, record.opponent);
+}
+
+function lowestWinningProbabilityForSide(record = {}, side = 'YES') {
+  const score = finalTeamScoreForPrediction(record);
+  if (!Number.isFinite(score) || record.marketType === 'moneyline-record') return null;
+  const probabilities = predictionRungs(record).flatMap((rung) => {
+    const line = Number(rung?.line ?? record.line);
+    const probabilityYes = probabilityYesForRung(record, rung);
+    if (!Number.isFinite(line) || probabilityYes == null) return [];
+    const won = side === 'NO' ? score <= line : score > line;
+    if (!won) return [];
+    return [side === 'NO' ? 1 - probabilityYes : probabilityYes];
+  });
+  return probabilities.length ? Math.min(...probabilities) : null;
+}
+
+function compilePredictionProbabilityStats(records = [], committedTrades = []) {
+  const totalPredictions = new Map();
   const playedPredictions = new Map();
+  const predictionsByTicker = new Map();
 
   for (const record of records) {
-    if (!record || typeof record !== 'object') continue;
-    const side = String(record.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
-    const rungs = Array.isArray(record.ladderLines) && record.ladderLines.length
-      ? record.ladderLines
-      : [record];
+    if (!record || typeof record !== 'object' || record.isQualifiedCandidate !== true) continue;
+    const ladderKey = predictionLadderKey(record);
+    const rungs = predictionRungs(record);
     for (const rung of rungs) {
-      const probability = probabilityForStat(record, rung, side);
-      if (probability == null) continue;
-      const ticker = String(rung?.ticker || record.ticker || '').trim();
-      const event = [
-        String(record.league || '').toUpperCase(),
-        normalizedTeamName(record.team || record.matchup || record.event || ''),
-        normalizedTeamName(record.opponent || ''),
-        String(record.gameTime || record.occurrenceTime || record.eventStartTime || '').slice(0, 10),
-        String(record.marketType || 'team-total'),
-        String(rung?.line ?? record.line ?? ''),
-      ].join('|');
-      const key = side + '|' + (ticker || event);
-      const timestamp = timestampMilliseconds(record.timestamp || record.updatedAt || record.resolvedAt) || 0;
-      const candidate = { side, probability, timestamp };
-      const previous = allPredictions.get(key);
-      if (!previous || timestamp >= previous.timestamp) allPredictions.set(key, candidate);
-
-      const resolved = String(record.resolutionStatus || '').toLowerCase() === 'resolved' ||
-        ['won', 'lost'].includes(String(record.outcome || record.resolvedOutcome || record.status || '').toLowerCase()) ||
-        String(record.scoreboardStatus || record.resolutionDetails?.scoreboard?.status || '').toUpperCase().includes('FINAL');
-      if (resolved) {
-        const priorPlayed = playedPredictions.get(key);
-        if (!priorPlayed || timestamp >= priorPlayed.timestamp) playedPredictions.set(key, candidate);
-      }
+      const ticker = String(rung?.ticker || '').trim();
+      if (ticker) predictionsByTicker.set(ticker, { record, rung });
     }
+
+    const selectedRung = rungs.find((rung) => rung?.ticker && rung.ticker === record.ticker) ||
+      rungs.find((rung) => Number(rung?.line) === Number(record.line)) || rungs[0] || record;
+    const finalized = isFinalizedProbabilityRecord(record);
+    for (const side of ['YES', 'NO']) {
+      const probability = finalized
+        ? lowestWinningProbabilityForSide(record, side)
+        : probabilityForStat(record, selectedRung, side);
+      if (probability == null) continue;
+      const key = side + '|' + ladderKey;
+      const timestamp = timestampMilliseconds(record.timestamp || record.updatedAt || record.resolvedAt) || 0;
+      const previous = totalPredictions.get(key);
+      if (!previous || timestamp >= previous.timestamp) totalPredictions.set(key, { side, probability, timestamp });
+    }
+  }
+
+  for (const trade of committedTrades) {
+    if (!trade || !isCommittedProbabilityTrade(trade) || !isFinalizedProbabilityRecord(trade)) continue;
+    const side = String(trade.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
+    const ticker = String(trade.ticker || '').trim();
+    const matched = predictionsByTicker.get(ticker);
+    const directProbability = probabilityForStat(trade, null, side);
+    const probability = directProbability ?? (
+      matched ? probabilityForStat(matched.record, matched.rung, side) : null
+    );
+    if (probability == null) continue;
+    // Multiple pieces may fund one grouped Play Box order; count the matchup once.
+    const key = side + '|' + (ticker || trade.sourceRecordId || trade.id);
+    const timestamp = timestampMilliseconds(trade.timestamp || trade.resolvedAt) || 0;
+    const previous = playedPredictions.get(key);
+    if (!previous || timestamp >= previous.timestamp) playedPredictions.set(key, { side, probability, timestamp });
   }
 
   const averageFor = (map, side) => {
     const values = [...map.values()].filter((entry) => entry.side === side).map((entry) => entry.probability);
-    return {
-      value: values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null,
-      count: values.length,
-    };
+    return { value: values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null, count: values.length };
   };
   const playedYes = averageFor(playedPredictions, 'YES');
   const playedNo = averageFor(playedPredictions, 'NO');
-  const totalYes = averageFor(allPredictions, 'YES');
-  const totalNo = averageFor(allPredictions, 'NO');
+  const totalYes = averageFor(totalPredictions, 'YES');
+  const totalNo = averageFor(totalPredictions, 'NO');
+  const ladderKeys = new Set([...totalPredictions.keys()].map((key) => key.slice(key.indexOf('|') + 1)));
   return {
     playedYes: playedYes.value, playedNo: playedNo.value,
     playedYesCount: playedYes.count, playedNoCount: playedNo.count,
     totalYes: totalYes.value, totalNo: totalNo.value,
     totalYesCount: totalYes.count, totalNoCount: totalNo.count,
-    totalCount: allPredictions.size,
+    totalCount: ladderKeys.size,
   };
 }
 
@@ -387,10 +468,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
           })),
         };
       }));
-      const predictionStats = compilePredictionProbabilityStats([
-        ...historical,
-        ...pieceEntries.flatMap((entry) => entry.trades || []),
-      ]);
+      const predictionStats = compilePredictionProbabilityStats(historical, pieceEntries.flatMap((entry) => entry.trades || []));
       if (!cancelled) setPredictionProbabilityStats(predictionStats);
       const currentProfiles = pieceEntries.map((entry) => entry.profile);
       if (!cancelled) {
@@ -1055,7 +1133,7 @@ export default function App() {
         const latestRecords = await readAllRecords(root);
         const latestProfiles = await listSeasonProfiles(root);
         const latestTrades = (await Promise.all(latestProfiles.map((profile) => readSeasonTrades(root, profile)))).flat();
-        setPredictionProbabilityStats(compilePredictionProbabilityStats([...latestRecords, ...latestTrades]));
+        setPredictionProbabilityStats(compilePredictionProbabilityStats(latestRecords, latestTrades));
         const buyoutState = await readBuyoutMonitorState(root);
         let buyoutStateChanged = false;
         const monitorItems = [
