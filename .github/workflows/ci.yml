@@ -15,6 +15,8 @@ jobs:
           cache: npm
       - name: Check FinalInterrogation JavaScript syntax
         run: node --check azure-functions/FinalInterrogation/index.js
+      - name: Check GetKalshiMarkets JavaScript syntax
+        run: node --check azure-functions/GetKalshiMarkets/index.js
       - run: npm ci
       - run: npm test
       - run: npm run build
