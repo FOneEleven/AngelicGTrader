@@ -374,8 +374,10 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     const selectedRung = ladderLines[selectedIndex] || null;
     const isOriginalRung = !selectedRung || selectedRung.ticker === r.ticker;
     const selectedAskRaw = selectedRung
-      ? (String(r.side || 'YES').toUpperCase() === 'NO' ? selectedRung.noAsk : selectedRung.yesAsk)
-      : null;
+      ? (String(r.side || 'YES').toUpperCase() === 'NO'
+          ? (isOriginalRung ? (r.noAsk ?? selectedRung.noAsk) : selectedRung.noAsk)
+          : (isOriginalRung ? (r.yesAsk ?? selectedRung.yesAsk) : selectedRung.yesAsk))
+      : (String(r.side || 'YES').toUpperCase() === 'NO' ? r.noAsk : r.yesAsk);
     const selectedAsk = selectedAskRaw != null && Number.isFinite(Number(selectedAskRaw)) ? Number(selectedAskRaw) : null;
     const savedRungProbabilityRaw = selectedRung?.modelAnalysis?.prediction?.probabilityYes ?? selectedRung?.modelProbabilityYes;
     const savedRungProbabilityYes = savedRungProbabilityRaw == null ? NaN : Number(savedRungProbabilityRaw);
@@ -408,6 +410,8 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       ticker: selectedRung?.ticker || r.ticker,
       line: selectedRung?.line ?? r.line,
       price: selectedAsk != null ? Math.round(selectedAsk * 100) : Number(r.price),
+      yesAsk: isOriginalRung ? (r.yesAsk ?? selectedRung?.yesAsk) : selectedRung?.yesAsk,
+      noAsk: isOriginalRung ? (r.noAsk ?? selectedRung?.noAsk) : selectedRung?.noAsk,
       modelProbability: modelProbabilityValue,
       finalSideProbability: savedFinalProbability,
       marketProbability: selectedAsk ?? r.marketProbability,
@@ -1099,7 +1103,7 @@ export default function App() {
             payoutMultiple: 1 / selectedAsk,
           };
           const changed = ['yesAsk','noAsk','yesBid','noBid','price','payoutMultiple'].some((key) =>
-            patch[key] != null && Math.abs(Number(record[key]) - Number(patch[key])) > 0.0001
+            patch[key] != null && (record[key] == null || !Number.isFinite(Number(record[key])) || Math.abs(Number(record[key]) - Number(patch[key])) > 0.0001)
           );
           if (!changed) continue;
           await updateQualifiedCandidate(root, record.id, patch);
