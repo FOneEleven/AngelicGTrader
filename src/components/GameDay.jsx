@@ -59,8 +59,8 @@ function getPiecePositionValue(trades, marketByTicker = new Map()) {
   }
   return Math.round(total * 100) / 100;
 }
-function getPieceMaxPayout(trades) {
-  return trades.filter(isPendingCommittedTrade).reduce((sum, trade) => {
+function getPieceMaxPayout(trades, marketByTicker = new Map()) {
+  return trades.filter((trade) => isPendingCommittedTrade(trade, marketByTicker)).reduce((sum, trade) => {
     const value = Number(trade.buyoutMaxPayout);
     return sum + (Number.isFinite(value) && value >= 0 ? value : 0);
   }, 0);
@@ -161,11 +161,14 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
       let freshMarkets = [];
       try {
         freshMarkets = await fetchMarketResolutions(committedTickers);
-        if (freshMarkets.length) await upsertCacheMarkets(root, freshMarkets);
+        const validFreshMarkets = freshMarkets.filter((market) => market?.ticker && !market.error);
+        if (validFreshMarkets.length) await upsertCacheMarkets(root, validFreshMarkets);
       } catch (quoteError) {
         console.warn('Game Day committed-market quote refresh failed:', quoteError);
       }
-      const currentMarketByTicker = new Map([...marketByTicker, ...freshMarkets.filter((market) => market?.ticker).map((market) => [market.ticker, market])]);
+      const currentMarketByTicker = new Map(marketByTicker);
+      committedTickers.forEach((ticker) => currentMarketByTicker.delete(ticker));
+      freshMarkets.filter((market) => market?.ticker && !market.error).forEach((market) => currentMarketByTicker.set(market.ticker, market));
       setMarketsByTicker(Object.fromEntries(currentMarketByTicker));
       const firstWeekProfiles = new Set();
       for (let profile of [...nextProfiles]) {
@@ -297,14 +300,14 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
         let freshMarkets = [];
         try {
           freshMarkets = await fetchMarketResolutions(committedTickers);
-          if (freshMarkets.length) await upsertCacheMarkets(root, freshMarkets);
+          const validFreshMarkets = freshMarkets.filter((market) => market?.ticker && !market.error);
+          if (validFreshMarkets.length) await upsertCacheMarkets(root, validFreshMarkets);
         } catch (quoteError) {
           console.warn('Game Day committed-market quote refresh failed:', quoteError);
         }
-        const currentMarketByTicker = new Map([
-          ...(marketCache.markets || []).map((market) => [market.ticker, market]),
-          ...freshMarkets.filter((market) => market?.ticker).map((market) => [market.ticker, market]),
-        ]);
+        const currentMarketByTicker = new Map((marketCache.markets || []).map((market) => [market.ticker, market]));
+        committedTickers.forEach((ticker) => currentMarketByTicker.delete(ticker));
+        freshMarkets.filter((market) => market?.ticker && !market.error).forEach((market) => currentMarketByTicker.set(market.ticker, market));
         if (!cancelled) {
           setTradesByPiece(Object.fromEntries(entries));
           setMarketsByTicker(Object.fromEntries(currentMarketByTicker));
@@ -385,7 +388,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
           earnings={piece.currentWorth}
           positionValue={getPiecePositionValue(piece.trades, new Map(Object.entries(marketsByTicker)))}
           hasPosition={piece.trades.some((trade) => isPendingCommittedTrade(trade, new Map(Object.entries(marketsByTicker))))}
-          maxPayout={getPieceMaxPayout(piece.trades)}
+          maxPayout={getPieceMaxPayout(piece.trades, new Map(Object.entries(marketsByTicker)))}
           gameDay
           compact
           busy={busyId === piece.id}
