@@ -1353,7 +1353,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
               className="secondary-btn"
               style={{width:'100%',marginTop:12,justifyContent:'center'}}
               disabled={!seasonProfile || seasonProfile.activePlayer === false || busy || !predictions.length}
-              onClick={() => onAnalyzePiece?.(seasonProfile)}
+              onClick={() => onAnalyzePiece?.(selectedPieceId)}
             >Run Analysis</button>
           </div>
           <div className="notice" role="status" aria-live="polite" style={{display:'block',minWidth:0,minHeight:138,boxSizing:'border-box',overflow:'visible',position:'relative'}}>
