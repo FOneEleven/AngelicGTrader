@@ -2225,3 +2225,42 @@ tr.row-mid td {
 .kalshi-position-links>div{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
 .kalshi-piece-match{padding:3px 5px;border-radius:5px;background:rgba(85,148,116,.12);font-size:8px}
 @media(max-width:600px){.game-day-piece-grid,.game-day-piece-carousel{grid-template-columns:1fr;padding:8px}.game-day-piece-grid>.season-piece-card,.game-day-piece-carousel>.season-piece-card{flex-direction:row;align-items:center}.game-day-piece-grid .season-piece-art,.game-day-piece-carousel .season-piece-art{align-self:center;margin-top:22px}.game-day-piece-grid .season-piece-info,.game-day-piece-carousel .season-piece-info{padding-top:22px}}
+
+
+/* Season Manager active pieces form a responsive, wrapping grid. */
+.season-manager-active-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  align-items: stretch;
+  gap: 14px;
+  padding: 12px;
+  overflow: visible;
+}
+.season-manager-active-grid > .season-manager-piece-entry {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+}
+.season-manager-active-grid .season-manager-main { min-width: 0; }
+.piece-management-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.piece-management-actions > button { min-width: 0; }
+.danger-btn {
+  border-color: rgba(190, 83, 83, .48);
+  color: #e9a4a4;
+  background: rgba(92, 35, 39, .24);
+}
+.danger-btn:hover {
+  border-color: rgba(225, 98, 98, .82);
+  color: #ffd0d0;
+  background: rgba(112, 40, 45, .38);
+}
+@media (max-width: 600px) {
+  .season-manager-active-grid { grid-template-columns: minmax(0, 1fr); padding: 8px; }
+  .piece-management-actions > button { flex: 1 1 auto; justify-content: center; }
+}
