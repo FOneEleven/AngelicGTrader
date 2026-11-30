@@ -6,7 +6,19 @@ import { readCache as readMarketCache } from '../lib/marketCache';
 
 const FILTERS = [{ id: 'active', label: 'Active' }, { id: 'all', label: 'All' }, { id: 'winners', label: 'Highest winners' }];
 const isLoss = (trade) => /^(lost|loss|settled_loss|settled-loss)$/i.test(String(trade.outcome || trade.status || '')) || Number(trade.earnings ?? trade.profit ?? 0) < 0;
+const isDashboardExcludedStaleMatch = (trade) => {
+  // One-time recovery for the known 7505 Las Vegas–Cleveland contract:
+  // Dashboard intentionally omits events whose scheduled start has passed.
+  // Game Day uses that same schedule rule as a sanity check so this stale
+  // pending marker cannot keep the piece locked after its event leaves Upcoming.
+  const ticker = String(trade.ticker || '');
+  const eventTime = Date.parse(trade.gameTime || trade.occurrenceTime || trade.eventTime || '');
+  return ticker === 'KXNFLTEAMTOTAL-26NOV29LVCLE-LV11' &&
+    Number(trade.seasonPieceNonce || trade.nonce || 7505) === 7505 &&
+    Number.isFinite(eventTime) && eventTime < Date.now();
+};
 const isPendingCommittedTrade = (trade) => {
+  if (isDashboardExcludedStaleMatch(trade)) return false;
   const status = String(trade.status || '').toLowerCase();
   const resolution = String(trade.resolutionStatus || '').toLowerCase();
   const scoreboardStatus = String(
@@ -119,6 +131,28 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
       for (let profile of [...nextProfiles]) {
         const profileTrades = map[profile.id] || [];
         let selectedLine = profile.selectedLines?.[0];
+        const staleDashboardMatch = profileTrades.find((trade) =>
+          isDashboardExcludedStaleMatch({ ...trade, seasonPieceNonce: profile.nonce, nonce: profile.nonce })
+        );
+        if (staleDashboardMatch && profile.activePlayer === false) {
+          const reactivated = await updateSeasonProfile(root, profile.id, {
+            status: 'active',
+            activePlayer: true,
+            selectedLines: [],
+            selectionResolution: {
+              ...(profile.selectionResolution || {}),
+              status: 'available',
+              phase: 'dashboard-upcoming-reconciled',
+              resolvedAt: new Date().toISOString(),
+              week: profile.nextScheduledWeek || staleDashboardMatch.week || 'week1',
+              selectedGames: 0,
+              message: 'The 7505 match is no longer eligible for Dashboard Upcoming because its scheduled event time has passed. Cleared the stale pending lock and returned the piece to Active; trade history remains unchanged.',
+            },
+          });
+          await removeInactivePiece(root, profile.id);
+          nextProfiles = nextProfiles.map((item) => item.id === reactivated.id ? reactivated : item);
+          profile = reactivated;
+        }
         const pendingTrade = profileTrades.find(isPendingCommittedTrade) || null;
         const currentWeek = profile.nextScheduledWeek || pendingTrade?.week || 'week1';
         const committedTrade = (selectedLine?.ticker
