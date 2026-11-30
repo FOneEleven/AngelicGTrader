@@ -133,6 +133,10 @@ async function fetchScoreEvents(game) {
   const tickerDateMs = tickerDate ? Date.UTC(Number(tickerDate.slice(0,4)), Number(tickerDate.slice(4,6))-1, Number(tickerDate.slice(6,8)), 12) : NaN;
   const start = Date.parse(game.gameTime || game.eventStartTime || '') || tickerDateMs;
   const dates = new Set();
+  // Kalshi ticker dates are the market's local event date. Always query that
+  // date as well as the occurrence-time neighborhood so timezone drift in a
+  // stored gameTime cannot hide a completed event from the scoreboard lookup.
+  if (tickerDate) dates.add(tickerDate);
   for (const offset of [-1,0,1]) {
     const date = new Date((Number.isFinite(start) ? start : Date.now()) + offset * 86400000);
     dates.add(date.toISOString().slice(0,10).replace(/-/g,''));
@@ -181,10 +185,8 @@ async function resolveGameScore(game) {
     const teamIsAway = teamMatches(event.awayTeam,team);
     if (!teamIsHome && !teamIsAway) return false;
     if (opponent) return (teamIsHome && teamMatches(event.awayTeam,opponent)) || (teamIsAway && teamMatches(event.homeTeam,opponent));
-    // Kalshi event dates use the market's local calendar date, while ESPN
-    // scoreboard queries may index an evening game under the following UTC date.
-    // Accept either the ticker date or the UTC date of the persisted occurrence time;
-    // still require the selected team and exactly one matching event.
+    // If the persisted opponent is missing, require the selected team and
+    // the ticker/occurrence date to identify a unique scoreboard event.
     const occurrenceDate = Date.parse(game.gameTime || game.eventStartTime || '');
     const utcGameDate = Number.isFinite(occurrenceDate)
       ? new Date(occurrenceDate).toISOString().slice(0, 10).replace(/-/g, '')
@@ -192,8 +194,19 @@ async function resolveGameScore(game) {
     return !!event._scoreboardDate &&
       (event._scoreboardDate === tickerDate || event._scoreboardDate === utcGameDate);
   });
-  if (matches.length !== 1) return { ticker:game.ticker, verified:false, status:'UNKNOWN', error:matches.length ? 'Multiple scoreboard events matched this matchup.' : 'No exact matchup found on the league scoreboard.', matchesFound:matches.length };
-  const event = matches[0], teamIsHome = teamMatches(event.homeTeam,team);
+  // A stored opponent label can differ from ESPN's canonical team name.
+  // If the exact matchup failed, allow only one selected-team event on the
+  // exact Kalshi ticker date; never choose between multiple candidates.
+  const exactMatches = matches;
+  const fallbackMatches = !exactMatches.length && tickerDate
+    ? events.filter((event) =>
+        event._scoreboardDate === tickerDate &&
+        (teamMatches(event.homeTeam, team) || teamMatches(event.awayTeam, team))
+      )
+    : [];
+  const resolvedMatches = exactMatches.length ? exactMatches : fallbackMatches;
+  if (resolvedMatches.length !== 1) return { ticker:game.ticker, verified:false, status:'UNKNOWN', error:resolvedMatches.length ? 'Multiple scoreboard events matched this matchup.' : 'No exact matchup found on the league scoreboard.', matchesFound:resolvedMatches.length };
+  const event = resolvedMatches[0], teamIsHome = teamMatches(event.homeTeam,team);
   const teamScore = teamIsHome ? event.homeScore : event.awayScore;
   const opponentScore = teamIsHome ? event.awayScore : event.homeScore;
   if (event.status !== 'FINAL' || !Number.isFinite(teamScore))
