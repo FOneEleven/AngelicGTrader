@@ -2162,3 +2162,11 @@ tr.row-mid td {
 .game-day-cashout-positive{color:#69d391}
 .game-day-cashout-negative{color:#ff7777}
 .game-day-current-payout{display:block;margin-top:3px;color:#aab4c1;font-size:10px;letter-spacing:.04em}
+
+
+/* Game Day committed position value on the season-piece card. */
+.season-piece-position-value{display:grid;grid-template-columns:1fr auto;align-items:center;gap:3px 10px;margin:8px 0;padding:9px 11px;border:1px solid #3d4654;border-radius:9px;background:rgba(16,22,30,.78)}
+.season-piece-position-value>span{font-size:9px;font-weight:800;letter-spacing:.09em;color:#aab4c1}
+.season-piece-position-value>b{grid-column:2;grid-row:1 / span 2;font-size:19px;font-variant-numeric:tabular-nums;color:#eaf0f7}
+.season-piece-position-value>small{font-size:11px;color:#9da8b6}
+.cash-out-button{opacity:.58;cursor:not-allowed}
