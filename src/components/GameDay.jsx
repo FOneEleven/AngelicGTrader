@@ -3,7 +3,7 @@ import { Trophy, RefreshCw, Users, CalendarDays } from 'lucide-react';
 import SeasonPieceEntry from './SeasonPieceEntry';
 import { listSeasonProfiles, readSeasonTrades, updateSeasonProfile, advanceSeasonWeek, confirmedWalletReturns, readInactivePieces, removeInactivePiece, readPlayBox, writePlayBox, archiveInactivePiece } from '../lib/dataModel';
 import { readCache as readMarketCache, upsertCacheMarkets } from '../lib/marketCache';
-import { fetchMarketResolutions, fetchGameScoreResolutions } from '../lib/kalshi';
+import { fetchMarketResolutions, fetchGameScoreResolutions, fetchKalshiPositions } from '../lib/kalshi';
 
 const FILTERS = [{ id: 'active', label: 'Active' }, { id: 'all', label: 'All' }, { id: 'winners', label: 'Highest winners' }];
 const isLoss = (trade) => /^(lost|loss|settled_loss|settled-loss)$/i.test(String(trade.outcome || trade.status || '')) || Number(trade.earnings ?? trade.profit ?? 0) < 0;
@@ -37,7 +37,7 @@ function formatLocalEventTime(value) {
   });
 }
 
-function getPiecePositionValue(trades, marketByTicker = new Map()) {
+function getPiecePositionValue(trades, marketByTicker = new Map(), walletPositionsByTicker = new Map(), allocationByTradeId = new Map()) {
   const committed = trades.filter((trade) => isPendingCommittedTrade(trade, marketByTicker));
   if (!committed.length) return null;
   let total = 0;
@@ -48,7 +48,16 @@ function getPiecePositionValue(trades, marketByTicker = new Map()) {
     const rawBid = side === 'NO' ? market?.noBid : market?.yesBid;
     const bid = rawBid == null || rawBid === '' ? NaN : Number(rawBid);
     if (!Number.isFinite(bid) || bid < 0 || bid > 1) return null;
-    if (trade.paper === true) {
+    const walletPosition = walletPositionsByTicker instanceof Map ? walletPositionsByTicker.get(ticker) : null;
+    const walletContracts = Number(walletPosition?.position_fp ?? walletPosition?.position ?? 0);
+    const walletSide = walletContracts < 0 ? 'NO' : walletContracts > 0 ? 'YES' : '';
+    const paperTrade = trade.paper === true || trade.paperMode === true;
+    const walletMatch = walletSide === side && walletContracts !== 0 && (paperTrade || Boolean(trade.orderId));
+    if (walletMatch) {
+      const allocationRatio = Number(allocationByTradeId.get(String(trade.id)) || 0);
+      if (!(allocationRatio > 0)) return null;
+      total += Math.abs(walletContracts) * bid * allocationRatio;
+    } else if (paperTrade) {
       const stake = Math.max(0, Number(trade.stake ?? trade.allocation ?? 0));
       const entryPrice = Number(trade.price ?? (Number(trade.marketProbability) * 100)) / 100;
       if (!(stake > 0 && entryPrice > 0)) return null;
@@ -125,6 +134,8 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
   const [profiles, setProfiles] = useState([]);
   const [tradesByPiece, setTradesByPiece] = useState({});
   const [marketsByTicker, setMarketsByTicker] = useState({});
+  const [walletPositionsByTicker, setWalletPositionsByTicker] = useState({});
+  const [walletAllocationByTradeId, setWalletAllocationByTradeId] = useState({});
   const [filter, setFilter] = useState('active');
   const [hiddenIds, setHiddenIds] = useState([]);
   const [error, setError] = useState('');
@@ -200,6 +211,33 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
       committedTickers.forEach((ticker) => currentMarketByTicker.delete(ticker));
       freshMarkets.filter((market) => market?.ticker && !market.error).forEach((market) => currentMarketByTicker.set(market.ticker, market));
       setMarketsByTicker(Object.fromEntries(currentMarketByTicker));
+      let walletPositions = [];
+      try {
+        walletPositions = await fetchKalshiPositions(root);
+      } catch (walletError) {
+        console.warn('Game Day portfolio position refresh failed:', walletError);
+      }
+      const currentWalletByTicker = new Map(walletPositions.map((position) => [String(position.ticker || ''), position]));
+      const groupStakeByKey = new Map();
+      for (const [, trades] of entries) for (const trade of trades) {
+        if (!isPendingCommittedTrade(trade, currentMarketByTicker)) continue;
+        const side = String(trade.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
+        const mode = trade.paper === true || trade.paperMode === true ? 'paper' : 'live';
+        const key = String(trade.ticker || '') + '|' + side + '|' + mode;
+        groupStakeByKey.set(key, (groupStakeByKey.get(key) || 0) + Math.max(0, Number(trade.stake ?? trade.allocation ?? 0)));
+      }
+      const allocationByTradeId = new Map();
+      for (const [, trades] of entries) for (const trade of trades) {
+        if (!isPendingCommittedTrade(trade, currentMarketByTicker)) continue;
+        const side = String(trade.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
+        const mode = trade.paper === true || trade.paperMode === true ? 'paper' : 'live';
+        const key = String(trade.ticker || '') + '|' + side + '|' + mode;
+        const groupStake = Number(groupStakeByKey.get(key) || 0);
+        const stake = Math.max(0, Number(trade.stake ?? trade.allocation ?? 0));
+        allocationByTradeId.set(String(trade.id), groupStake > 0 ? stake / groupStake : 0);
+      }
+      setWalletPositionsByTicker(Object.fromEntries(currentWalletByTicker));
+      setWalletAllocationByTradeId(Object.fromEntries(allocationByTradeId));
       const firstWeekProfiles = new Set();
       for (let profile of [...nextProfiles]) {
         const profileTrades = map[profile.id] || [];
@@ -378,6 +416,36 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
         const currentMarketByTicker = new Map((marketCache.markets || []).map((market) => [market.ticker, market]));
         committedTickers.forEach((ticker) => currentMarketByTicker.delete(ticker));
         freshMarkets.filter((market) => market?.ticker && !market.error).forEach((market) => currentMarketByTicker.set(market.ticker, market));
+        let walletPositions = [];
+        try {
+          walletPositions = await fetchKalshiPositions(root);
+        } catch (walletError) {
+          console.warn('Game Day portfolio position monitor failed:', walletError);
+        }
+        const currentWalletByTicker = new Map(walletPositions.map((position) => [String(position.ticker || ''), position]));
+        const groupStakeByKey = new Map();
+        for (const [, trades] of refreshedEntries) for (const trade of trades) {
+          if (!isPendingCommittedTrade(trade, currentMarketByTicker)) continue;
+          const side = String(trade.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
+          const mode = trade.paper === true || trade.paperMode === true ? 'paper' : 'live';
+          const key = String(trade.ticker || '') + '|' + side + '|' + mode;
+          groupStakeByKey.set(key, (groupStakeByKey.get(key) || 0) + Math.max(0, Number(trade.stake ?? trade.allocation ?? 0)));
+        }
+        const allocationByTradeId = new Map();
+        for (const [, trades] of refreshedEntries) for (const trade of trades) {
+          if (!isPendingCommittedTrade(trade, currentMarketByTicker)) continue;
+          const side = String(trade.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
+          const mode = trade.paper === true || trade.paperMode === true ? 'paper' : 'live';
+          const key = String(trade.ticker || '') + '|' + side + '|' + mode;
+          const groupStake = Number(groupStakeByKey.get(key) || 0);
+          const stake = Math.max(0, Number(trade.stake ?? trade.allocation ?? 0));
+          allocationByTradeId.set(String(trade.id), groupStake > 0 ? stake / groupStake : 0);
+        }
+        if (!cancelled) {
+          setWalletPositionsByTicker(Object.fromEntries(currentWalletByTicker));
+          setWalletAllocationByTradeId(Object.fromEntries(allocationByTradeId));
+          setMarketsByTicker(Object.fromEntries(currentMarketByTicker));
+        }
         const resolvedProfileUpdates = [];
         for (const profile of latestProfiles) {
           const profileTrades = refreshedEntries.find(([profileId]) => profileId === profile.id)?.[1] || [];
@@ -486,7 +554,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
           key={piece.id}
           profile={piece}
           earnings={piece.currentWorth}
-          positionValue={getPiecePositionValue(piece.trades, new Map(Object.entries(marketsByTicker)))}
+          positionValue={getPiecePositionValue(piece.trades, new Map(Object.entries(marketsByTicker)), new Map(Object.entries(walletPositionsByTicker)), new Map(Object.entries(walletAllocationByTradeId)))}
           hasPosition={piece.trades.some((trade) => isPendingCommittedTrade(trade, new Map(Object.entries(marketsByTicker))))}
           maxPayout={getPieceMaxPayout(piece.trades, new Map(Object.entries(marketsByTicker)))}
           gameDay
