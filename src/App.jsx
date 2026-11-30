@@ -1524,6 +1524,29 @@ export default function App() {
     setActive('AI Predictions');
   }, [dataFolder]);
 
+  const handleWorkspaceNavigation = useCallback(async (label) => {
+    setActive(label);
+    setSidebarOpen(false);
+    if (label !== 'AI Predictions' || !dataFolder?.handle || scanRequest?.requestId) return;
+    try {
+      const profiles = await listSeasonProfiles(dataFolder.handle);
+      const activeProfiles = profiles.filter((profile) =>
+        profile.activePlayer !== false &&
+        String(profile.status || 'active').toLowerCase() === 'active' &&
+        !profile.selectedLines?.some((line) => line?.ticker)
+      );
+      const currentSeason = await latestSeason(dataFolder.handle);
+      const profile = activeProfiles.find((item) => item.id === 'season-' + currentSeason) ||
+        [...activeProfiles].sort((a, b) =>
+          Number(b.season || 0) - Number(a.season || 0) ||
+          Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '')
+        )[0];
+      if (profile) handleRunActivePieceAnalysis(profile);
+    } catch (error) {
+      console.warn('Could not start automatic active-piece analysis:', error);
+    }
+  }, [dataFolder, scanRequest?.requestId, handleRunActivePieceAnalysis]);
+
   const handleRunSingleLineAnalysis = useCallback(async (profile, record) => {
     if (!profile || !record || !dataFolder?.handle) return;
     setAutoPlayLock(false);
