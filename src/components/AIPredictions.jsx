@@ -1197,27 +1197,32 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       if (side !== 'NO' || analysis?.mlbEligibility?.eligible !== true || probability < 0.90) { setError('Baseball NO strategy requires the original strict MLB eligibility and 90% probability rules.'); return; }
     }
     if (leagueFor(p) !== 'MLB') {
-      const confirmedReturns = confirmedWalletReturns(await readSeasonTrades(root, seasonProfile));
-      const currentCondition = activeWorthCondition(seasonProfile, confirmedReturns);
-      const mode = seasonProfile?.strategiesByWorthCondition?.[currentCondition] || (seasonProfile?.selectionStrategy && seasonProfile.selectionStrategy !== 'baseball-no' ? seasonProfile.selectionStrategy : '');
-      const risk = seasonProfile?.riskByWorthCondition?.[currentCondition] || '';
-      if (!mode || !risk) { setError('This piece is not ready for play. Set strategy and risk for its current worth condition.'); return; }
-      const gates = { standard: { probability: 0.76, payout: 1.34 }, value: { probability: 0.70, payout: 1.51 }, highroller: { probability: 0.61, payout: 1.67 } };
-      const gate = { ...(gates[mode] || gates.standard) };
-      if (risk === 'probability') { gate.payout = 1.20; }
-      if (risk === 'value') { gate.probability = Math.max(0.5, gate.probability - 0.06); }
       const payout = ask > 0 ? 1 / ask : 0;
-      if (mode === 'value' && !pieceQuotaFilled) { setError('Value strategy requires this piece to have filled its monetary quota.'); return; }
-      if (mode === 'value') { const stats = statsByKey[p.key]; const knownPPG = Math.min(Number(stats?.team?.pointsPerGame) || Infinity, Number(stats?.team?.recent5PPG) || Number(stats?.team?.pointsPerGame) || Infinity); if (!Number.isFinite(knownPPG) || Number(line.line) > knownPPG * 0.9) { setError("Value strategy requires a line at least 10% below the team's season and recent scoring average."); return; } }
-      if (mode === 'highroller') {
-        const stats = statsByKey[p.key];
-        const teamPPG = Number(stats?.team?.pointsPerGame) || 0;
-        const opponentPA = Number(stats?.opponent?.pointsAllowedPerGame) || 0;
-        const shootoutProfile = leagueFor(p) === 'NFL' ? teamPPG >= 22 && opponentPA >= 22
-          : leagueFor(p) === 'NBA' ? teamPPG >= 110 && opponentPA >= 110 : false;
-        if (!shootoutProfile) { setError('High Roller requires a high-scoring team profile against a weaker defense; this matchup does not meet the statistical screen.'); return; }
+      // Very high-confidence, executable-price records are classified as
+      // Money-Line Records independently of the piece's selected strategy.
+      const moneylineOverride = probability > 0.95 && payout > 1.10;
+      if (!moneylineOverride) {
+        const confirmedReturns = confirmedWalletReturns(await readSeasonTrades(root, seasonProfile));
+        const currentCondition = activeWorthCondition(seasonProfile, confirmedReturns);
+        const mode = seasonProfile?.strategiesByWorthCondition?.[currentCondition] || (seasonProfile?.selectionStrategy && seasonProfile.selectionStrategy !== 'baseball-no' ? seasonProfile.selectionStrategy : '');
+        const risk = seasonProfile?.riskByWorthCondition?.[currentCondition] || '';
+        if (!mode || !risk) { setError('This piece is not ready for play. Set strategy and risk for its current worth condition.'); return; }
+        const gates = { standard: { probability: 0.76, payout: 1.34 }, value: { probability: 0.70, payout: 1.51 }, highroller: { probability: 0.61, payout: 1.67 } };
+        const gate = { ...(gates[mode] || gates.standard) };
+        if (risk === 'probability') { gate.payout = 1.20; }
+        if (risk === 'value') { gate.probability = Math.max(0.5, gate.probability - 0.06); }
+        if (mode === 'value' && !pieceQuotaFilled) { setError('Value strategy requires this piece to have filled its monetary quota.'); return; }
+        if (mode === 'value') { const stats = statsByKey[p.key]; const knownPPG = Math.min(Number(stats?.team?.pointsPerGame) || Infinity, Number(stats?.team?.recent5PPG) || Number(stats?.team?.pointsPerGame) || Infinity); if (!Number.isFinite(knownPPG) || Number(line.line) > knownPPG * 0.9) { setError("Value strategy requires a line at least 10% below the team's season and recent scoring average."); return; } }
+        if (mode === 'highroller') {
+          const stats = statsByKey[p.key];
+          const teamPPG = Number(stats?.team?.pointsPerGame) || 0;
+          const opponentPA = Number(stats?.opponent?.pointsAllowedPerGame) || 0;
+          const shootoutProfile = leagueFor(p) === 'NFL' ? teamPPG >= 22 && opponentPA >= 22
+            : leagueFor(p) === 'NBA' ? teamPPG >= 110 && opponentPA >= 110 : false;
+          if (!shootoutProfile) { setError('High Roller requires a high-scoring team profile against a weaker defense; this matchup does not meet the statistical screen.'); return; }
+        }
+        if (probability < gate.probability || payout <= gate.payout) { setError(mode + ' strategy thresholds not met: probability ' + Math.round(probability * 100) + '% / payout ' + payout.toFixed(2) + '×.'); return; }
       }
-      if (probability < gate.probability || payout <= gate.payout) { setError(mode + ' strategy thresholds not met: probability ' + Math.round(probability * 100) + '% / payout ' + payout.toFixed(2) + '×.'); return; }
     }
     if (trades.some((t) => t.ticker === line.ticker && t.side === side)) return;
     setBusy(true); setError('');
@@ -1231,7 +1236,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
         strategy: seasonProfile?.strategy || p.strategy || null, selectionStrategy: seasonProfile?.selectionStrategy || '', riskPreference: seasonProfile?.riskPreference || 'probability', seasonPieceId: seasonProfile?.id || null, week, ticker: line.ticker, line: line.line, marketProbability: ask,
         modelProbability: probability, edge: probability - ask, modelVersion: analysis.model || 'OpenAI',
         // A Record action creates a Dashboard ladder entry at the exact selected rung and side.
-        source: 'ai-prediction-record', isQualifiedCandidate: true,
+        source: 'ai-prediction-record', isQualifiedCandidate: true, marketType: probability > 0.95 && ask > 0 && (1 / ask) > 1.10 ? 'moneyline-record' : 'team-total',
         ladderLines: p.lines.map((rung) => {
           const rungAnalysis = analyses[rung.ticker];
           const rungProbabilityYes = rungAnalysis?.prediction?.probabilityYes;
