@@ -2202,3 +2202,26 @@ tr.row-mid td {
 .kalshi-piece-match{color:#9fd6b3;font-size:9px}
 .kalshi-no-piece-match{color:#d2a47b;font-size:9px}
 @media(max-width:600px){.kalshi-positions-box{margin:10px;padding:12px}.kalshi-positions-heading{flex-direction:column}.kalshi-positions-status{text-align:left}.kalshi-positions-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.kalshi-position-links{flex-direction:column}.kalshi-position-links>div{justify-items:start;text-align:left}}
+
+/* Compact, responsive Game Day grids for season pieces and portfolio holdings. */
+.game-day-piece-grid,.game-day-piece-carousel{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:9px;padding:12px;overflow:visible}
+.game-day-piece-grid>.season-piece-card,.game-day-piece-carousel>.season-piece-card{width:100%;min-width:0;min-height:0;margin:0;padding:8px 10px;gap:8px;align-items:center}
+.game-day-piece-grid .season-piece-art,.game-day-piece-carousel .season-piece-art{width:62px;margin-top:22px;align-self:center;flex:0 0 62px}
+.game-day-piece-grid .season-piece-info,.game-day-piece-carousel .season-piece-info{padding-top:22px;gap:3px}
+.game-day-schedule .kalshi-positions-box{margin:14px;padding:12px}
+.kalshi-positions-heading{align-items:center}
+.kalshi-positions-total{color:#eaf2fb;font:700 18px 'Space Grotesk';white-space:nowrap}
+.kalshi-positions-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:9px}
+.kalshi-position-card{min-width:0;padding:10px;border:1px solid #34485d;border-radius:10px;background:linear-gradient(145deg,rgba(20,34,49,.82),rgba(15,21,30,.94))}
+.kalshi-position-main{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.kalshi-position-main>div{min-width:0;display:grid;gap:3px}
+.kalshi-position-main b{color:#eaf2fb;font-size:10px}
+.kalshi-position-main small{color:#8494a6;font-size:8px;overflow-wrap:anywhere}
+.kalshi-position-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:9px}
+.kalshi-position-metrics>div{display:grid;gap:3px;padding:7px;border-radius:7px;background:rgba(5,10,17,.32)}
+.kalshi-position-metrics small,.kalshi-position-links>small{color:#8fa2b8;font-size:7px;letter-spacing:.08em}
+.kalshi-position-metrics b{color:#eaf2fb;font-size:12px;font-variant-numeric:tabular-nums}
+.kalshi-position-links{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-top:8px;padding-top:7px;border-top:1px solid rgba(91,119,145,.22)}
+.kalshi-position-links>div{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
+.kalshi-piece-match{padding:3px 5px;border-radius:5px;background:rgba(85,148,116,.12);font-size:8px}
+@media(max-width:600px){.game-day-piece-grid,.game-day-piece-carousel{grid-template-columns:1fr;padding:8px}.game-day-piece-grid>.season-piece-card,.game-day-piece-carousel>.season-piece-card{flex-direction:row;align-items:center}.game-day-piece-grid .season-piece-art,.game-day-piece-carousel .season-piece-art{align-self:center;margin-top:22px}.game-day-piece-grid .season-piece-info,.game-day-piece-carousel .season-piece-info{padding-top:22px}}
