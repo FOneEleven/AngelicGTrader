@@ -40,6 +40,16 @@ const opportunities = [
   { sport: 'NHL', league: 'Ice Hockey', matchup: 'Edmonton Oilers vs. Calgary Flames', market: 'Oilers team goals · 2+', probability: 84.7, price: '79¢', status: 'Awaiting lineup data', time: 'Tomorrow · 9:00 PM ET', color: 'orange' },
 ];
 
+async function yieldToBrowser() {
+  // Let React paint and process input between monitor batches. scheduler.yield()
+  // is preferred where available; setTimeout(0) is the portable fallback.
+  if (typeof window !== 'undefined' && window.scheduler && typeof window.scheduler.yield === 'function') {
+    await window.scheduler.yield();
+    return;
+  }
+  await new Promise((resolve) => window.setTimeout(resolve, 0));
+}
+
 function StatCard({ title, value, note, icon: Icon, tone = 'gold', trend }) {
   return <div className="stat-card">
     <div className="stat-top"><span>{title}</span><span className={`stat-icon ${tone}`}><Icon size={17}/></span></div>
@@ -573,10 +583,13 @@ export default function App() {
       running = true;
       let changed = false;
       try {
+        await yieldToBrowser();
         const profiles = await listSeasonProfiles(root);
         // Enforce selection exclusion across every stored piece, not only active ones.
         const monitoredProfiles = [];
         for (const profile of profiles) {
+          if (cancelled) break;
+          await yieldToBrowser();
           const hasSelectedGame = Array.isArray(profile.selectedLines) && profile.selectedLines.some((line) => line?.ticker);
           if (hasSelectedGame && profile.activePlayer !== false) {
             monitoredProfiles.push(await updateSeasonProfile(root, profile.id, { activePlayer: false }));
@@ -643,6 +656,8 @@ export default function App() {
             .map((record) => ({ source: 'record', trade: record, profile: monitoredProfiles.find((p) => p.id === record.seasonPieceId) || null })),
         ];
         for (const item of monitorItems) {
+          if (cancelled) break;
+          await yieldToBrowser();
           const trade = item.trade;
           const quoteMarket = marketByTicker.get(trade.ticker);
           if (!quoteMarket) continue;
@@ -692,6 +707,7 @@ export default function App() {
 
           let explanation = 'Live pace data unavailable';
           try {
+            await yieldToBrowser();
             const league = String(trade.league || String(trade.ticker).match(/^KX(NFL|NBA|MLB)/)?.[1] || '').toUpperCase();
             const team = trade.team || trade.marketTeam || '';
             const opponent = trade.opponent || '';
@@ -729,6 +745,7 @@ export default function App() {
                 });
                 const refreshedProbabilityYes = Number(freshAnalysis.prediction.probabilityYes);
                 const refreshedSideProbability = side === 'YES' ? refreshedProbabilityYes : 1 - refreshedProbabilityYes;
+                await yieldToBrowser();
                 const review = await finalInterrogateCandidate({
                   candidate: { ticker: trade.ticker, side, probability: refreshedSideProbability, ask, payoutMultiple, line: trade.line ?? null, league, team, opponent },
                   market: marketInput,
@@ -754,6 +771,7 @@ export default function App() {
                   analysisBlocked: false,
                   analysisTrigger: 'payout-movement-' + signal,
                 };
+                await yieldToBrowser();
                 if (item.source === 'trade') await updateTradeRecord(root, trade.id, probabilityPatch);
                 else await updateQualifiedCandidate(root, trade.id, probabilityPatch);
                 explanation = String(review?.interrogation?.slowPaceExplanation || '').trim() || 'Probability refreshed from current evidence';
@@ -793,6 +811,8 @@ export default function App() {
         }
 
         for (const entry of work) {
+          if (cancelled) break;
+          await yieldToBrowser();
           const { profile, trade, paper } = entry;
           const market = marketByTicker.get(trade.ticker);
           const score = scoreByTicker.get(trade.ticker);
@@ -900,7 +920,10 @@ export default function App() {
         console.warn('Season resolution check failed:', error);
       } finally {
         running = false;
-        if (!cancelled && changed) setRefreshKey((value) => value + 1);
+        if (!cancelled && changed) {
+          await yieldToBrowser();
+          setRefreshKey((value) => value + 1);
+        }
       }
     };
     checkResolutions();
@@ -934,6 +957,7 @@ export default function App() {
         let payoutChanged = false;
         for (const record of moneyLineRecords) {
           if (cancelled) break;
+          await yieldToBrowser();
           const market = marketByTicker.get(record.ticker);
           if (!market) continue;
           const side = String(record.side || 'YES').toUpperCase() === 'NO' ? 'NO' : 'YES';
