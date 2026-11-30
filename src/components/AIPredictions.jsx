@@ -436,6 +436,22 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       };
       try {
         const currentSeason = new Date().getFullYear();
+        // Read persisted model outputs inside this run. React state may still be
+        // settling when Run Analysis is pressed immediately after metadata restore.
+        const persistedAnalysisCache = await readAnalysisCache(root);
+        const persistedAnalysisByTicker = new Map();
+        for (const [cacheKey, cacheEntry] of Object.entries(persistedAnalysisCache || {})) {
+          try {
+            const identity = JSON.parse(cacheKey);
+            const result = cacheEntry?.data;
+            if (identity?.ticker && result?.prediction) {
+              const previous = persistedAnalysisByTicker.get(identity.ticker);
+              if (!previous || Date.parse(cacheEntry.cachedAt || '') > Date.parse(previous.cachedAt || '')) {
+                persistedAnalysisByTicker.set(identity.ticker, cacheEntry);
+              }
+            }
+          } catch { /* Ignore malformed cache keys and continue restoring other lines. */ }
+        }
         const orderedPredictions = [...predictions].sort((a, b) => {
         const at = Date.parse(a.occurrenceTime || '') || Infinity;
         const bt = Date.parse(b.occurrenceTime || '') || Infinity;
@@ -471,11 +487,13 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
               entry = await setCachedTeamStats(root, key, raw);
               updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'SUCCESS · ' + league + ' · ' + p.team + ' vs ' + opponent + ' · ' + (Date.now() - startedAt) + 'ms · provider=' + (raw.provider || 'ESPN') }]);
             } catch (requestError) {
-              updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FAILED · ' + league + ' · ' + p.team + ' vs ' + opponent + ' · ' + (requestError.message || String(requestError)) }]);
-              throw requestError;
+              const reason = requestError.message || String(requestError);
+              nextErrors[p.key] = 'Statistics request failed: ' + reason;
+              updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FAILED · ' + league + ' · ' + p.team + ' vs ' + opponent + ' · ' + reason + ' · continuing with remaining ladders.' }]);
+              continue;
             }
           }
-          const stats = entry.data;
+          const stats = entry?.data;
           if (!stats?.team || stats.team.pointsPerGame == null || stats.opponent?.pointsAllowedPerGame == null || (league === 'MLB' && (!stats.weather || stats.weather.rainoutRisk === true))) {
             nextErrors[p.key] = league === 'MLB' && stats?.weather?.rainoutRisk ? 'Likely rainout: MLB market excluded.' : league === 'MLB' ? 'MLB statistics or batting-weather forecast is incomplete.' : 'ESPN response is missing team PPG or opponent PA.';
             updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'DATA CHECK FAILED · ' + p.team + ' · ' + nextErrors[p.key] + ' · provider=' + (stats?.provider || 'unknown') + ' · teamPPG=' + stats?.team?.pointsPerGame + ' · opponentPA=' + stats?.opponent?.pointsAllowedPerGame + ' · weather=' + (stats?.weather ? JSON.stringify(stats.weather) : 'missing') }]);
@@ -509,10 +527,17 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             // Reuse that restored result when the exact stats-version key differs;
             // otherwise a complete restored ladder is needlessly sent back to OpenAI.
             const restored = analyses[market.ticker];
-            const cached = exactCached || (restored?.prediction ? { data: restored, cachedAt: null, restoredByTicker: true } : null);
+            const persisted = persistedAnalysisByTicker.get(market.ticker);
+            const cached = exactCached?.data?.prediction
+              ? exactCached
+              : restored?.prediction
+                ? { data: restored, cachedAt: null, restoredByTicker: true }
+                : persisted?.data?.prediction
+                  ? { ...persisted, restoredByTicker: true }
+                  : null;
             return { market, cacheKey, cached };
           }));
-          const allCached = cachedRows.every((row) => !!row.cached?.data);
+          const allCached = cachedRows.every((row) => !!row.cached?.data?.prediction);
           if (allCached) {
             setBatchStatus({ phase: 'analysis-cache', message: 'Loaded the complete saved model ladder for ' + p.team + ' from metadata; no OpenAI request needed.', batch: 0, total: 0, ladders: 1, lines: marketsForLadder.length });
             setProgress('Restoring model predictions from cache: ' + p.team);
@@ -520,7 +545,9 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'ANALYSIS CACHE HIT · ' + league + ' · ' + p.team + ' · complete ladder=' + marketsForLadder.length + ' lines' }]);
             continue;
           }
-          setBatchStatus({ phase: 'analysis-internet', message: 'Saved analysis is incomplete for ' + p.team + '; this ladder is queued for internet batch processing.', batch: 0, total: 0, ladders: 1, lines: marketsForLadder.length });
+          const pendingLines = cachedRows.filter((row) => !row.cached?.data?.prediction).length;
+          setBatchStatus({ phase: 'analysis-internet', message: 'Saved analysis is incomplete for ' + p.team + '; this ladder is queued for internet batch processing.', batch: 0, total: 0, ladders: 1, lines: pendingLines });
+          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'PENDING AI LADDER QUEUED · ' + league + ' · ' + p.team + ' · missing model lines=' + pendingLines + ' · ladder lines=' + marketsForLadder.length }]);
           ladderTasks.push({
             predictionKey: p.key, league, team: p.team,
             opponent: stats.opponent?.name || '',
