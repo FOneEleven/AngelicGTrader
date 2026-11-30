@@ -275,8 +275,8 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
           nextProfiles = nextProfiles.map((p) => p.id === updated.id ? updated : p);
         } else if (!pendingTrade && hasResolvedMatch && profile.selectedLines?.some((line) => line?.ticker && line.playBoxStatus === 'committed')) {
           const resolvedProfile = await updateSeasonProfile(root, profile.id, {
-            status: String(profile.status || '').toLowerCase() === 'reserve' ? 'reserve' : 'active',
-            activePlayer: true,
+            status: profile.status || 'active',
+            activePlayer: !['inactive', 'split', 'reserve'].includes(String(profile.status || 'active').toLowerCase()),
             selectedLines: [],
             selectionResolution: {
               ...(profile.selectionResolution || {}),
@@ -388,8 +388,8 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
           );
           if (!hasPending && hasResolvedMatch && profile.selectedLines?.some((line) => line?.ticker && line.playBoxStatus === 'committed')) {
             const updated = await updateSeasonProfile(root, profile.id, {
-              status: String(profile.status || '').toLowerCase() === 'reserve' ? 'reserve' : 'active',
-              activePlayer: true,
+              status: profile.status || 'active',
+              activePlayer: !['inactive', 'split', 'reserve'].includes(String(profile.status || 'active').toLowerCase()),
               selectedLines: [],
               selectionResolution: {
                 ...(profile.selectionResolution || {}),
