@@ -276,12 +276,25 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
         profile.activePlayer !== false && !profile.selectedLines?.some((line) => line?.ticker)
       );
       const requestedProfileId = scanRequest?.requestId !== handledScanRef.current ? scanRequest?.profileId : null;
-      // Updating an existing Dashboard record is not a new piece selection.
-      // Its owner may already have a selected line or be inactive, so resolve
-      // the explicitly requested profile from the full profile list first.
+      // Explicit analysis-only requests target the active piece selected by the
+      // user. A saved selectedLines entry must not silently discard that
+      // request; the weekly-selection path still uses the stricter eligibility
+      // list so committed pieces cannot be selected for another play.
       const requestedProfile = scanRequest?.mode === 'single-line'
         ? profiles.find((profile) => profile.id === requestedProfileId)
-        : eligibleProfiles.find((profile) => profile.id === requestedProfileId);
+        : scanRequest?.mode === 'analysis-only'
+          ? profiles.find((profile) => profile.id === requestedProfileId &&
+              profile.activePlayer !== false &&
+              String(profile.status || 'active').toLowerCase() === 'active')
+          : eligibleProfiles.find((profile) => profile.id === requestedProfileId);
+      if (requestedProfileId && ['analysis-only', 'single-line'].includes(scanRequest?.mode) && !requestedProfile) {
+        const message = 'The requested season piece is no longer active or could not be loaded. No analysis was started.';
+        setError(message);
+        setProgress(message);
+        setBatchStatus({ phase: 'error', message, batch: 0, total: 0, ladders: 0, lines: 0 });
+        finishScan({ profileId: requestedProfileId, selected: false, reason: 'requested-piece-unavailable' });
+        return;
+      }
       const activeProfile = requestedProfile || eligibleProfiles.find((profile) => profile.id === selectedPieceId) || eligibleProfiles.find((profile) => profile.id === 'season-' + (activeSeason || season)) || null;
       if (activeProfile && selectedPieceId !== activeProfile.id) setSelectedPieceId(activeProfile.id);
       if (activeProfile && activeProfile.season !== season) setSeason(activeProfile.season);
