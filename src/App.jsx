@@ -79,7 +79,9 @@ function hasCommittedSeasonPiece(profile, trades = []) {
 
 
 function scoreboardForRecord(item = {}) {
-  return item.finalInterrogation?.scoreboard || item.finalInterrogation?.interrogation?.scoreboard || item.scoreboard || item.resolutionDetails?.scoreboard || item.finalReview?.scoreboard || null;
+  return item.finalInterrogation?.scoreboard || item.finalInterrogation?.interrogation?.scoreboard ||
+    item.interrogation?.scoreboard || item.scoreboard || item.metadata?.scoreboard ||
+    item.resolutionDetails?.scoreboard || item.finalReview?.scoreboard || null;
 }
 function normalizedTeamName(value) { return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
 function scoreForRecordTeam(scoreboard, team, opponent) {
@@ -99,16 +101,18 @@ function recordGameKey(record = {}) {
   return [String(record.league || '').toUpperCase(), teams.join('|'), day].join('|');
 }
 function dashboardEventStatus(item = {}, now = Date.now()) {
+  const scoreboard = scoreboardForRecord(item);
   const candidates = [
-    item.scoreboardStatus, item.scoreboard?.status,
-    item.finalInterrogation?.scoreboard?.status, item.finalInterrogation?.audit?.scoreboardStatus,
-    item.interrogation?.scoreboard?.status, item.audit?.scoreboardStatus,
-    item.metadata?.scoreboardStatus, item.metadata?.scoreboard?.status,
+    item.scoreboardStatus, scoreboard?.status, scoreboard?.statusName, scoreboard?.statusDetail,
+    item.finalInterrogation?.scoreboard?.status, item.finalInterrogation?.interrogation?.scoreboard?.status,
+    item.finalInterrogation?.audit?.scoreboardStatus, item.interrogation?.scoreboard?.status,
+    item.audit?.scoreboardStatus, item.metadata?.scoreboardStatus, item.metadata?.scoreboard?.status,
     item.resolutionDetails?.scoreboard?.status, item.resolutionDetails?.audit?.scoreboardStatus,
     item.finalReview?.scoreboard?.status,
   ].map((value) => String(value || '').trim().toUpperCase()).filter(Boolean);
-  if (candidates.some((value) => /^(IN_PROGRESS|IN PROGRESS|LIVE|STATUS_IN_PROGRESS|STATUS_HALFTIME|HALFTIME|STATUS_END_PERIOD|END_PERIOD|DELAYED|STATUS_DELAYED)$/.test(value))) return 'LIVE';
-  if (candidates.some((value) => /^(PRE|SCHEDULED|UPCOMING|STATUS_SCHEDULED|STATUS_PRE)$/.test(value))) return 'UPCOMING EVENT';
+  if (candidates.some((value) => /FINAL|COMPLETED|STATUS_FINAL|STATUS_FULL_TIME/.test(value))) return 'FINAL';
+  if (candidates.some((value) => /IN_PROGRESS|IN PROGRESS|LIVE|STATUS_IN|HALFTIME|END_PERIOD|DELAYED/.test(value))) return 'LIVE';
+  if (candidates.some((value) => /PRE|SCHEDULED|UPCOMING|STATUS_SCHEDULED/.test(value))) return 'UPCOMING EVENT';
   const start = Date.parse(item.gameTime || item.occurrenceTime || item.eventStartTime || item.eventTime || '');
   return Number.isFinite(start) && start <= now ? 'LIVE' : 'UPCOMING EVENT';
 }
@@ -116,6 +120,8 @@ function isFinalScoreboardGame(item = {}) {
   const candidates = [
     item.scoreboardStatus, item.scoreboard?.status,
     item.finalInterrogation?.scoreboard?.status,
+    item.finalInterrogation?.interrogation?.scoreboard?.status,
+    item.interrogation?.scoreboard?.status,
     item.finalInterrogation?.audit?.scoreboardStatus,
     item.interrogation?.scoreboard?.status,
     item.audit?.scoreboardStatus,
@@ -570,7 +576,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       <div className="notice notice-live"><div className="notice-icon live"><ShieldAlert size={19}/></div><div><b>Live mode is active</b><span>Recommendations are treated as real trades. Paper mode is off.</span></div><span className="live-dot live"></span></div>
     )}
     <div className="stats-grid">
-      <StatCard title="Average model probability win %" value={averageModelProbabilityWin == null ? "—" : (averageModelProbabilityWin * 100).toFixed(1) + "%"} note={resolvedWinCount ? "Based on " + resolvedWinCount + " finalized winning lines" : "Awaiting finalized records with evaluated probabilities"} icon={Radar}/>
+      <StatCard title="Average model probability win %" value={averageModelProbabilityWin == null ? "—" : (averageModelProbabilityWin * 100).toFixed(1) + "%"} note={resolvedWinCount ? "The model predicted an average " + (averageModelProbabilityWin * 100).toFixed(1) + "% chance to win for the finalized winning lines (" + resolvedWinCount + " lines)." : "Awaiting finalized winning lines with evaluated model probabilities."} icon={Radar}/>
       <StatCard title="Paper predictions" value="0" note="No predictions recorded yet" icon={BrainCircuit} tone="purple"/>
       <StatCard title="Verified win rate" value="—" note="Requires resolved predictions" icon={Target} tone="green"/>
       <StatCard title="Simulated P/L" value="$0.00" note="No simulated trades yet" icon={ChartNoAxesCombined} tone="blue"/>
@@ -851,14 +857,24 @@ export default function App() {
           console.warn('Dashboard record scoreboard refresh failed:', error);
         }
         const finalGroups = new Map();
-        const finalizedMoneyLineIds = new Set();
+        const finalizedRecordIds = new Set();
+        const scoreboardStatusByRecordId = new Map();
         for (const record of historicalRecords) {
-          const scoreboard = scoreboardByGameKey.get(recordGameKey(record)) || scoreboardForRecord(record);
-          const scoreboardFinal = String(scoreboard?.status || record.scoreboardStatus || '').toUpperCase() === 'FINAL';
+          const refreshedScoreboard = scoreboardByGameKey.get(recordGameKey(record));
+          const scoreboard = refreshedScoreboard || scoreboardForRecord(record);
+          const scoreboardStatus = String(scoreboard?.status || record.scoreboardStatus || '').toUpperCase();
+          if (refreshedScoreboard && ['PRE', 'LIVE', 'FINAL'].includes(scoreboardStatus)) {
+            const statusPatch = { scoreboardStatus, scoreboard };
+            scoreboardStatusByRecordId.set(record.id, statusPatch);
+            if (record.isQualifiedCandidate === true) {
+              await updateQualifiedCandidate(root, record.id, statusPatch).catch(() => {});
+            }
+          }
+          const scoreboardFinal = scoreboardStatus === 'FINAL';
           const marketStatus = String(marketByTicker.get(record.ticker)?.status || record.status || '').toLowerCase();
           const marketFinal = ['resolved', 'settled', 'final', 'won', 'lost'].includes(marketStatus);
           if (!scoreboardFinal && !marketFinal) continue;
-          if (record.marketType === 'moneyline-record') finalizedMoneyLineIds.add(record.id);
+          finalizedRecordIds.add(record.id);
           const yesProbability = record.finalProbabilityEvaluated === true && record.finalProbabilityYes != null
             ? Number(record.finalProbabilityYes)
             : record.finalInterrogation?.interrogation?.probabilityEvaluated === true
@@ -909,7 +925,11 @@ export default function App() {
             resolvedWinningSide: closestWinner?.side || null, scoreboardStatus: 'FINAL',
           }).catch(() => {});
         }
-        if (finalizedMoneyLineIds.size) setRecords((old) => old.filter((record) => !finalizedMoneyLineIds.has(record.id)));
+        if (scoreboardStatusByRecordId.size || finalizedRecordIds.size) {
+          setRecords((old) => old
+            .filter((record) => !finalizedRecordIds.has(record.id))
+            .map((record) => ({ ...record, ...(scoreboardStatusByRecordId.get(record.id) || {}) })));
+        }
         const finalizedWinningRecords = (await readAllRecords(root)).filter((record) => String(record.resolvedOutcome || '').toUpperCase() === 'WON' && record.resolvedWinningTicker === record.ticker && record.resolvedWinningProbability != null && Number.isFinite(Number(record.resolvedWinningProbability)));
         setResolvedWinCount(finalizedWinningRecords.length);
         setAverageModelProbabilityWin(finalizedWinningRecords.length ? finalizedWinningRecords.reduce((sum, record) => sum + Number(record.resolvedWinningProbability), 0) / finalizedWinningRecords.length : null);
