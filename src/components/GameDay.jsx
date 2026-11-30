@@ -131,28 +131,6 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
       for (let profile of [...nextProfiles]) {
         const profileTrades = map[profile.id] || [];
         let selectedLine = profile.selectedLines?.[0];
-        const staleDashboardMatch = profileTrades.find((trade) =>
-          isDashboardExcludedStaleMatch({ ...trade, seasonPieceNonce: profile.nonce, nonce: profile.nonce })
-        );
-        if (staleDashboardMatch && profile.activePlayer === false) {
-          const reactivated = await updateSeasonProfile(root, profile.id, {
-            status: 'active',
-            activePlayer: true,
-            selectedLines: [],
-            selectionResolution: {
-              ...(profile.selectionResolution || {}),
-              status: 'available',
-              phase: 'dashboard-upcoming-reconciled',
-              resolvedAt: new Date().toISOString(),
-              week: profile.nextScheduledWeek || staleDashboardMatch.week || 'week1',
-              selectedGames: 0,
-              message: 'The 7505 match is no longer eligible for Dashboard Upcoming because its scheduled event time has passed. Cleared the stale pending lock and returned the piece to Active; trade history remains unchanged.',
-            },
-          });
-          await removeInactivePiece(root, profile.id);
-          nextProfiles = nextProfiles.map((item) => item.id === reactivated.id ? reactivated : item);
-          profile = reactivated;
-        }
         const pendingTrade = profileTrades.find(isPendingCommittedTrade) || null;
         const currentWeek = profile.nextScheduledWeek || pendingTrade?.week || 'week1';
         const committedTrade = (selectedLine?.ticker
