@@ -1866,17 +1866,14 @@ export default function App() {
 
   const handleAnalyzePiece = useCallback((profile) => handleStartWeek(profile, { analysisOnly: true }), [handleStartWeek]);
 
-  const handleRunActivePieceAnalysis = useCallback((profile) => {
-    if (!dataFolder?.handle || !profile) return;
-    setAutoPlayLock(false);
-    setScanRequest({ profileId: profile.id, requestId: 'analysis-only-' + profile.id + '-' + Date.now(), mode: 'analysis-only' });
-    setActive('AI Predictions');
-  }, [dataFolder]);
-
-  // Workspace navigation is intentionally passive. Entering AI Predictions
-  // reads the existing market/model cache; only an explicit Start Next Week
-  // action or a targeted single-line review may create a scan request.
+  // Workspace navigation is passive. Entering AI Predictions explicitly
+  // cancels any queued scan request and releases any stale auto-play lock.
+  // A new scan can only be created by the explicit Start Next Week action.
   const handleWorkspaceNavigation = useCallback((label) => {
+    if (label === 'AI Predictions') {
+      setScanRequest(null);
+      setAutoPlayLock(false);
+    }
     setActive(label);
     setSidebarOpen(false);
   }, []);
@@ -1940,6 +1937,10 @@ export default function App() {
           const profile = candidates[Math.floor(Math.random() * candidates.length)];
           const attempts = (Number(profile.autoAttempts) || 0) + 1;
           const attempted = await updateSeasonProfile(root, profile.id, { autoAttempts: attempts, autoLastAttemptAt: new Date().toISOString() });
+          // Navigation may occur while the profile write is pending. Recheck
+          // cancellation after that await so an old Dashboard tick cannot
+          // launch a piece after the user has opened another page.
+          if (cancelled || active !== 'Dashboard') return;
           await handleStartWeek({ ...attempted, auto: true, autoAttempts: attempts }, { auto: true });
         }
       } catch (error) { console.warn('Auto-play scheduler failed:', error); }
@@ -2007,7 +2008,7 @@ export default function App() {
           <LiveMarketScanner dataFolder={dataFolder} onActivity={handleActivity} onNavigate={setActive} />
         )}
         {active === 'AI Predictions' && (
-          <AIPredictions dataFolder={dataFolder} onActivity={handleActivity} onNavigate={setActive} scanRequest={scanRequest} onQueueSelection={handleAddToPlayBox} onScanResolved={handleScanResolved} onAnalyzePiece={handleRunActivePieceAnalysis} onStartWeek={handleStartWeek} onDashboardRecordSaved={handleDashboardRecordSaved} autoPlayActive={autoPlayLock} />
+          <AIPredictions dataFolder={dataFolder} onActivity={handleActivity} onNavigate={setActive} scanRequest={scanRequest} onQueueSelection={handleAddToPlayBox} onScanResolved={handleScanResolved} onStartWeek={handleStartWeek} onDashboardRecordSaved={handleDashboardRecordSaved} autoPlayActive={autoPlayLock} />
         )}
         {active === 'Prediction History' && (
           <PredictionHistory dataFolder={dataFolder} refreshKey={refreshKey} onQueueSelection={handleAddToPlayBox} onActivity={handleActivity} />
