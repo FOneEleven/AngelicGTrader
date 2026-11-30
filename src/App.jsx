@@ -92,6 +92,12 @@ function scoreForRecordTeam(scoreboard, team, opponent) {
   if (matches(awayNames, opponent)) return Number(scoreboard?.homeScore);
   return NaN;
 }
+function recordGameKey(record = {}) {
+  const teams = [normalizedTeamName(record.team), normalizedTeamName(record.opponent)].filter(Boolean).sort();
+  const time = Date.parse(record.gameTime || record.occurrenceTime || record.eventStartTime || '');
+  const day = Number.isFinite(time) ? new Date(time).toISOString().slice(0, 10) : '';
+  return [String(record.league || '').toUpperCase(), teams.join('|'), day].join('|');
+}
 function isFinalScoreboardGame(item = {}) {
   const candidates = [
     item.scoreboardStatus, item.scoreboard?.status,
@@ -773,10 +779,32 @@ export default function App() {
         }
 
         const historicalRecords = await readAllRecords(root);
+        const scoreGamesByKey = new Map();
+        for (const record of historicalRecords) {
+          if (!record.ticker || !record.team || !record.opponent || !record.league) continue;
+          const key = recordGameKey(record);
+          if (!scoreGamesByKey.has(key)) scoreGamesByKey.set(key, {
+            ticker: record.ticker, league: record.league, team: record.team, opponent: record.opponent,
+            gameTime: record.gameTime || record.occurrenceTime || record.eventStartTime || '',
+            line: record.marketType === 'moneyline-record' ? null : record.line,
+            side: record.side || 'YES', marketType: record.marketType || 'team-total',
+          });
+        }
+        const scoreKeyByTicker = new Map([...scoreGamesByKey.entries()].map(([key, game]) => [game.ticker, key]));
+        const scoreboardByGameKey = new Map();
+        try {
+          const scoreResults = await fetchGameScoreResolutions([...scoreGamesByKey.values()]);
+          scoreResults.forEach((result) => {
+            const key = scoreKeyByTicker.get(result.ticker);
+            if (key && result.verified && result.event) scoreboardByGameKey.set(key, { ...result.event, status: result.status || result.event.status });
+          });
+        } catch (error) {
+          console.warn('Dashboard record scoreboard refresh failed:', error);
+        }
         const finalGroups = new Map();
         const finalizedMoneyLineIds = new Set();
         for (const record of historicalRecords) {
-          const scoreboard = scoreboardForRecord(record);
+          const scoreboard = scoreboardByGameKey.get(recordGameKey(record)) || scoreboardForRecord(record);
           const scoreboardFinal = String(scoreboard?.status || record.scoreboardStatus || '').toUpperCase() === 'FINAL';
           const marketStatus = String(marketByTicker.get(record.ticker)?.status || record.status || '').toLowerCase();
           const marketFinal = ['closed', 'resolved', 'settled', 'final', 'won', 'lost'].includes(marketStatus);
@@ -788,7 +816,7 @@ export default function App() {
               ? Number(record.finalInterrogation.interrogation.probabilityYes) : NaN;
           const sideProbability = Number.isFinite(yesProbability) && yesProbability >= 0 && yesProbability <= 1
             ? (String(record.side || 'YES').toUpperCase() === 'NO' ? 1 - yesProbability : yesProbability) : NaN;
-          const patch = { status: 'final', scoreboardStatus: scoreboardFinal ? 'FINAL' : (record.scoreboardStatus || null), resolvedAt: record.resolvedAt || new Date().toISOString() };
+          const patch = { status: 'final', scoreboardStatus: scoreboardFinal ? 'FINAL' : (record.scoreboardStatus || null), scoreboard: scoreboardFinal ? scoreboard : (record.scoreboard || null), resolvedAt: record.resolvedAt || new Date().toISOString() };
           if (Number.isFinite(sideProbability) && record.initialFinalSideProbability == null) {
             patch.initialFinalSideProbability = sideProbability;
             patch.initialFinalProbabilityYes = yesProbability;
