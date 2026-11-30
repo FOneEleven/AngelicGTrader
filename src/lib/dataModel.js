@@ -1,6 +1,7 @@
 // AngelicGTrader — season/week data model + activity log + paper trading.
 import { WEEKS, META, ensureStructure } from './dataFolder';
 import { calculateTradeSettlementReturn, confirmedWalletReturns } from './settlement.js';
+export { calculateTradeSettlementReturn, confirmedWalletReturns } from './settlement.js';
 
 const SEASON_PREFIX = 'season-';
 const INDEX_FILE = 'index.txt';
