@@ -60,7 +60,7 @@ export default function DataFolderConnect({ onFolderReady, onAccountChange }) {
   async function handleClearData() {
     if (!folderHandle || clearing) return;
     const confirmed = window.confirm(
-      'Clear ALL data in the connected AngelicGTrader local data folder? This permanently deletes season pieces, trades, records, settings, cached app data, activity, and locally stored Kalshi credentials. This cannot be undone.'
+      'Clear all AngelicGTrader season pieces, trades, records, settings, cached app data, and activity? Your saved Kalshi connection credentials and imported Kalshi account history will be preserved. This cannot be undone.'
     );
     if (!confirmed) return;
     try {
