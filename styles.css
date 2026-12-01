@@ -1,0 +1,389 @@
+﻿:root {
+    --bg: #0a0d12;
+    --panel: #121722;
+    --border: #263248;
+    --text: #f5f7fa;
+    --text-dim: #91a0b8;
+    --accent: #45f3a3;
+    --accent-glow: rgba(69, 243, 163, 0.25);
+    --gold: #e8c46a;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+    margin: 0;
+    min-height: 100%;
+}
+
+body {
+    background: radial-gradient( circle at top right, rgba(69, 243, 163, 0.08), transparent 35% ), linear-gradient( 180deg, #06080d 0%, #0a0d12 100% );
+    color: var(--text);
+    font-family: Inter, "Segoe UI", sans-serif;
+}
+
+.app-shell {
+    min-height: 100vh;
+    padding: 24px;
+}
+
+/* ====================================
+   HEADER
+==================================== */
+
+.agt-header {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 22px 28px;
+    box-shadow: 0 0 0 1px rgba(255,255,255,0.02), 0 12px 35px rgba(0,0,0,0.45);
+}
+
+.agt-brand {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+/* ====================================
+   HEARTBEAT ICON
+==================================== */
+
+.pulse-logo {
+    width: 62px;
+    height: 62px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 16px;
+    color: var(--accent);
+    background: rgba(69,243,163,0.08);
+    border: 1px solid rgba(69,243,163,0.25);
+    box-shadow: 0 0 24px var(--accent-glow);
+    animation: pulse 2s infinite;
+}
+
+@keyframes pulse {
+    0% {
+        box-shadow: 0 0 12px rgba(69,243,163,0.15);
+    }
+
+    50% {
+        box-shadow: 0 0 26px rgba(69,243,163,0.35);
+    }
+
+    100% {
+        box-shadow: 0 0 12px rgba(69,243,163,0.15);
+    }
+}
+
+/* ====================================
+   BRANDING
+==================================== */
+
+.brand-title {
+    font-size: 1.8rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: var(--text);
+}
+
+.brand-subtitle {
+    margin-top: 4px;
+    color: var(--gold);
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+}
+
+/* ====================================
+   MOBILE
+==================================== */
+
+@media (max-width: 768px) {
+    .app-shell {
+        padding: 12px;
+    }
+
+    .agt-header {
+        padding: 18px;
+    }
+
+    .brand-title {
+        font-size: 1.4rem;
+    }
+
+    .brand-subtitle {
+        letter-spacing: 0.15em;
+    }
+
+    .pulse-logo {
+        width: 52px;
+        height: 52px;
+    }
+}
+
+/* ====================================
+   Dashboard
+==================================== */
+
+.dashboard-page {
+    margin-top: 24px;
+}
+
+.dashboard-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 24px;
+}
+
+.section-label {
+    color: var(--accent);
+    font-size: 0.75rem;
+    letter-spacing: 0.2em;
+    margin-bottom: 8px;
+}
+
+.dashboard-header h1 {
+    margin: 0;
+}
+
+.dashboard-header p {
+    color: var(--text-dim);
+}
+
+.refresh-btn {
+    background: transparent;
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    padding: 10px 16px;
+    border-radius: 10px;
+}
+
+.paper-banner {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 24px;
+    padding: 16px;
+    border-radius: 16px;
+    background: rgba(69,243,163,0.08);
+    border: 1px solid rgba(69,243,163,0.22);
+}
+
+.metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(220px,1fr));
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
+.metric-card {
+    background: var(--panel);
+    padding: 20px;
+    border-radius: 18px;
+    border: 1px solid var(--border);
+}
+
+    .metric-card svg {
+        color: var(--accent);
+    }
+
+    .metric-card span {
+        display: block;
+        margin-top: 12px;
+        color: var(--text-dim);
+    }
+
+    .metric-card strong {
+        display: block;
+        margin-top: 8px;
+        font-size: 1.8rem;
+    }
+
+.dashboard-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    gap: 20px;
+}
+
+.panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 22px;
+}
+
+.panel-header h2 {
+    margin-top: 0;
+}
+
+.panel-wide {
+    grid-column: 1 / -1;
+}
+
+.empty-state {
+    margin: 16px 0;
+    padding: 14px;
+    background: rgba(255,255,255,0.03);
+    border-radius: 12px;
+    color: var(--text-dim);
+}
+
+.gold-button {
+    background: var(--gold);
+    color: #111;
+    border: none;
+    padding: 12px 18px;
+    border-radius: 10px;
+    font-weight: 700;
+}
+
+.piece-card {
+    padding: 18px;
+    border-radius: 16px;
+    border: 1px solid rgba(69,243,163,0.15);
+    background: linear-gradient( 145deg, rgba(69,243,163,0.08), rgba(255,255,255,0.02) );
+}
+
+.piece-rank {
+    color: var(--accent);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+}
+
+.piece-card h3 {
+    margin: 12px 0;
+}
+
+.piece-meta {
+    color: var(--text-dim);
+}
+
+.piece-worth {
+    margin-top: 16px;
+    color: var(--text-dim);
+}
+
+.piece-value {
+    font-size: 1.75rem;
+    font-weight: bold;
+    margin-top: 4px;
+}
+
+.piece-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 18px;
+}
+
+    .piece-actions button {
+        background: transparent;
+        color: var(--accent);
+        border: 1px solid var(--accent);
+        border-radius: 10px;
+        padding: 10px 14px;
+    }
+
+.activity-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.activity-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px;
+    background: rgba(255,255,255,0.02);
+    border-radius: 10px;
+}
+
+@media (max-width: 900px) {
+    .dashboard-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .panel-wide {
+        grid-column: auto;
+    }
+
+    .dashboard-header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 16px;
+    }
+}
+
+.workspace-page {
+    margin-top: 32px;
+}
+
+.workspace-header {
+    margin-bottom: 28px;
+}
+
+.workspace-label {
+    color: var(--accent);
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.3em;
+    margin-bottom: 10px;
+}
+
+.workspace-header h1 {
+    margin: 0;
+    font-size: 2.4rem;
+}
+
+.workspace-header p {
+    color: var(--text-dim);
+    margin-top: 8px;
+}
+
+.workspace-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 20px;
+}
+
+.workspace-card {
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 24px;
+    text-align: left;
+    transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+    .workspace-card:hover {
+        transform: translateY(-4px);
+        border-color: var(--accent);
+        box-shadow: 0 0 24px rgba(69,243,163,0.15);
+    }
+
+    .workspace-card svg {
+        color: var(--accent);
+        margin-bottom: 14px;
+    }
+
+    .workspace-card h2 {
+        margin: 0;
+        margin-bottom: 10px;
+        font-size: 1.1rem;
+    }
+
+    .workspace-card p {
+        margin: 0;
+        color: var(--text-dim);
+        line-height: 1.4;
+    }
