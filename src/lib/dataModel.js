@@ -753,7 +753,7 @@ export async function writeInactivePieces(root, pieces) {
 }
 
 export async function archiveInactivePiece(root, profile, trades, reason) {
-  const currentWorth = confirmedWalletReturns(trades || []);
+  const currentWorth = Math.max(0, confirmedWalletReturns(trades || []) + (Number(profile.cashOutNetAdjustment) || 0));
   const snapshot = {
     ...profile, activePlayer: false, status: 'inactive', currentWorth,
     inactiveSince: profile.inactiveSince || new Date().toISOString(),
