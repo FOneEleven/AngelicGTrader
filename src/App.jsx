@@ -455,7 +455,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
             : 'The selected contract resolved as a loss.';
           profile = await updateSeasonProfile(root, profile.id, {
             activePlayer: false, status: 'inactive', selectedLines: [],
-            currentWorth: confirmedWalletReturns(trades),
+            currentWorth: Math.max(0, confirmedWalletReturns(trades) + (Number(profile.cashOutNetAdjustment) || 0)),
             inactiveSince: losingResolution.resolvedAt || new Date().toISOString(),
             inactiveReason: reason,
           });
@@ -465,7 +465,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
         // multiple pieces may legitimately fund the same grouped Play Box order.
         const committed = hasCommittedSeasonPiece(profile, trades);
         const confirmedReturns = trades.reduce((sum, trade) => sum + (trade.walletReturnConfirmed === true ? (Number(trade.walletReturnedAmount) || 0) : 0), 0);
-        const currentWorth = confirmedWalletReturns(trades);
+        const currentWorth = Math.max(0, confirmedWalletReturns(trades) + (Number(profile.cashOutNetAdjustment) || 0));
         return {
           id: profile.id, profile, earnings: currentWorth, committed, trades,
           committedTrades: trades.filter(isCommittedPlayBoxTrade).map((trade) => ({
@@ -1509,7 +1509,7 @@ export default function App() {
           if (!resolvedTrade) continue;
           const profileTrades = (await readSeasonTrades(root, profile)).map((item) => item.id === trade.id ? resolvedTrade : item);
           if (won) {
-            const earnedWorth = confirmedWalletReturns(profileTrades);
+            const earnedWorth = Math.max(0, confirmedWalletReturns(profileTrades) + (Number(profile.cashOutNetAdjustment) || 0));
             let updated = await updateSeasonProfile(root, profile.id, {
               activePlayer: ['reserve', 'inactive', 'split'].includes(profile.status) ? false : true,
               status: ['reserve', 'inactive', 'split'].includes(profile.status) ? profile.status : 'active',
@@ -1523,7 +1523,7 @@ export default function App() {
           } else {
             const updated = await updateSeasonProfile(root, profile.id, {
               activePlayer: false, status: 'inactive',
-              currentWorth: confirmedWalletReturns(profileTrades), selectedLines: [],
+              currentWorth: Math.max(0, confirmedWalletReturns(profileTrades) + (Number(profile.cashOutNetAdjustment) || 0)), selectedLines: [],
               inactiveSince: resolvedAt,
               inactiveReason: (score?.comparison || ('Kalshi market settled ' + result)) + '; selected ' + String(trade.side).toUpperCase() + ' did not win.',
               selectionResolution: { ...(profile.selectionResolution || {}), status: 'lost', phase: 'market-settled', resolvedAt, result, resolutionSource, message: 'Selected position did not win.' },
