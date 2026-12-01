@@ -830,11 +830,15 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
               finalSideProbability: result.finalProbabilityEvaluated ? result.finalSideProbability : null,
               finalProbabilityYes: result.finalProbabilityEvaluated ? result.finalProbability : null,
               finalProbabilityEvaluated: result.finalProbabilityEvaluated,
+              initialFinalProbabilityYes: rung.initialFinalProbabilityYes ?? (result.finalProbabilityEvaluated ? result.finalProbability : null),
+              initialFinalSideProbability: rung.initialFinalSideProbability ?? (result.finalProbabilityEvaluated ? result.finalSideProbability : null),
+              initialProbabilityCapturedAt: rung.initialProbabilityCapturedAt || (result.finalProbabilityEvaluated ? result.interrogatedAt : null),
               finalInterrogation: { ...result.review, interrogatedAt: result.interrogatedAt, completedAt: result.interrogatedAt, timestamp: result.interrogatedAt },
             };
           });
           const selectedResult = reviewedByTicker.get(targetTicker);
           if (!selectedResult) throw new Error('The selected rung did not complete Final Interrogation.');
+          const selectedReviewedRung = reviewedLadderLines.find((rung) => rung.ticker === targetTicker) || {};
           const review = selectedResult.review;
           const verdict = selectedResult.verdict;
           const probability = selectedResult.probability;
@@ -850,9 +854,9 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           const updated = await updateQualifiedCandidate(root, record.id, {
             finalVerdict: verdict, finalProbabilityYes: finalProbabilityEvaluated ? finalProbability : null,
             finalProbabilityEvaluated,
-            initialFinalProbabilityYes: record.initialFinalProbabilityYes ?? (finalProbabilityEvaluated ? finalProbability : null),
-            initialFinalSideProbability: record.initialFinalSideProbability ?? (finalProbabilityEvaluated ? finalSideProbability : null),
-            initialProbabilityCapturedAt: record.initialProbabilityCapturedAt || (finalProbabilityEvaluated ? analyzedAt : null),
+            initialFinalProbabilityYes: selectedReviewedRung.initialFinalProbabilityYes ?? record.initialFinalProbabilityYes ?? (finalProbabilityEvaluated ? finalProbability : null),
+            initialFinalSideProbability: selectedReviewedRung.initialFinalSideProbability ?? record.initialFinalSideProbability ?? (finalProbabilityEvaluated ? finalSideProbability : null),
+            initialProbabilityCapturedAt: selectedReviewedRung.initialProbabilityCapturedAt || record.initialProbabilityCapturedAt || (finalProbabilityEvaluated ? analyzedAt : null),
             finalSideProbability: finalProbabilityEvaluated ? finalSideProbability : null,
             finalEdge: finalProbabilityEvaluated ? finalSideProbability - ask : null,
             ticker: targetTicker, line: line.line, side,
