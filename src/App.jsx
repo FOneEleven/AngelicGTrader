@@ -422,7 +422,7 @@ function compilePredictionProbabilityStats(records = [], committedTrades = []) {
   };
 }
 
-function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, paperMode, onNavigate, onActivity, onStartWeek, onAnalyzePiece, onRunSingleLineAnalysis, focusRecordId, onFocusRecordHandled, playBox = [], onAddToPlayBox, onRemoveFromPlayBox, onCommitPlayBox, committingPlayBox, kalshiConnected = false }) {
+function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, paperMode, onNavigate, onActivity, onStartWeek, onAnalyzePiece, onRunSingleLineAnalysis, focusRecordId, onFocusRecordHandled, pieceSelections = {}, playBox = [], onAddToPlayBox, onRemoveFromPlayBox, onCommitPlayBox, committingPlayBox, kalshiConnected = false }) {
   const [records, setRecords] = useState([]);
   const [predictionProbabilityStats, setPredictionProbabilityStats] = useState({ playedYes: null, playedNo: null, playedYesCount: 0, playedNoCount: 0, totalYes: null, totalNo: null, totalYesCount: 0, totalNoCount: 0, totalCount: 0 });
   const [dashboardClock, setDashboardClock] = useState(Date.now());
@@ -434,7 +434,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
   const [seasonProfiles, setSeasonProfiles] = useState([]);
   const [pieceEarnings, setPieceEarnings] = useState({});
   const [pieceCommitments, setPieceCommitments] = useState({});
-  const [selectedPieceByRecord, setSelectedPieceByRecord] = useState({});
+  const [selectedPieceByRecord, setSelectedPieceByRecord] = useState(pieceSelections);
   const [recordRungIndex, setRecordRungIndex] = useState({});
   const [placingRecordId, setPlacingRecordId] = useState('');
   const [recordActionMessage, setRecordActionMessage] = useState({});
@@ -953,6 +953,7 @@ export default function App() {
   const [kalshiAccount, setKalshiAccount] = useState(null);
   const [scanRequest, setScanRequest] = useState(null);
   const [dashboardFocusRecordId, setDashboardFocusRecordId] = useState('');
+  const [dashboardPieceSelections, setDashboardPieceSelections] = useState({});
   const [playBox, setPlayBox] = useState([]);
   const [committingPlayBox, setCommittingPlayBox] = useState(false);
   const [autoPlayLock, setAutoPlayLock] = useState(false);
@@ -1967,6 +1968,9 @@ export default function App() {
       window.alert('Cannot start analysis because no season piece profile is available. Open Season Manager and restore or create a season piece first.');
       return;
     }
+    // Dashboard unmounts while the review runs. Preserve the selected piece at
+    // App level so the returning Dashboard can immediately stage the reviewed rung.
+    setDashboardPieceSelections((old) => ({ ...old, [record.id]: resolvedProfile.id }));
     const requestMode = fullLadder ? 'full-ladder-update' : 'single-line';
     const requestId = requestMode + '-' + resolvedProfile.id + '-' + record.id + '-' + record.ticker + '-' + Date.now();
     setScanRequest({ profileId: resolvedProfile.id, requestId, mode: requestMode, targetRecordId: record.id, targetTicker: record.ticker, targetSide: record.side, postAction: { type: 'return-to-dashboard', cache: { targetRecordId: record.id, refreshDashboard: true } } });
@@ -2064,7 +2068,7 @@ export default function App() {
         {active === 'Dashboard' && (
           <>
             <DataFolderConnect onFolderReady={setDataFolder} onDataCleared={() => setRefreshKey((value) => value + 1)} onAccountChange={(account) => { setKalshiAccount(account); if (!account?.connected) handlePaperToggle(true); }} />
-            <Dashboard dataFolder={dataFolder} activityFilter={activityFilter} onActivityFilter={setActivityFilter} refreshKey={refreshKey} paperMode={paperMode} onNavigate={setActive} onActivity={handleActivity} onStartWeek={handleStartWeek} onAnalyzePiece={handleAnalyzePiece} onRunSingleLineAnalysis={handleRunSingleLineAnalysis} focusRecordId={dashboardFocusRecordId} onFocusRecordHandled={() => setDashboardFocusRecordId('')} playBox={playBox} onAddToPlayBox={handleAddToPlayBox} onRemoveFromPlayBox={handleRemoveFromPlayBox} onCommitPlayBox={handleCommitPlayBox} committingPlayBox={committingPlayBox} kalshiConnected={!!kalshiAccount?.connected} />
+            <Dashboard dataFolder={dataFolder} pieceSelections={dashboardPieceSelections} activityFilter={activityFilter} onActivityFilter={setActivityFilter} refreshKey={refreshKey} paperMode={paperMode} onNavigate={setActive} onActivity={handleActivity} onStartWeek={handleStartWeek} onAnalyzePiece={handleAnalyzePiece} onRunSingleLineAnalysis={handleRunSingleLineAnalysis} focusRecordId={dashboardFocusRecordId} onFocusRecordHandled={() => setDashboardFocusRecordId('')} playBox={playBox} onAddToPlayBox={handleAddToPlayBox} onRemoveFromPlayBox={handleRemoveFromPlayBox} onCommitPlayBox={handleCommitPlayBox} committingPlayBox={committingPlayBox} kalshiConnected={!!kalshiAccount?.connected} />
           </>
         )}
         {active === 'Live Market Scanner' && (
