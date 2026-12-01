@@ -248,7 +248,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       let cached = await readCache(root);
       let cachedMarkets = cached.markets || [];
       const refreshForAnalysis = !!scanRequest?.requestId &&
-        scanRequest.mode !== 'single-line' &&
+        !['single-line', 'full-ladder-update'].includes(scanRequest.mode) &&
         lastSharedMarketRefreshRequestRef.current !== scanRequest.requestId;
       if (refreshForAnalysis) {
         if (refreshForAnalysis) lastSharedMarketRefreshRequestRef.current = scanRequest.requestId;
@@ -279,7 +279,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
       // Updating an existing Dashboard record is not a new piece selection.
       // Its owner may already have a selected line or be inactive, so resolve
       // the explicitly requested profile from the full profile list first.
-      const requestedProfile = scanRequest?.mode === 'single-line'
+      const requestedProfile = ['single-line', 'full-ladder-update'].includes(scanRequest?.mode)
         ? profiles.find((profile) => profile.id === requestedProfileId)
         : eligibleProfiles.find((profile) => profile.id === requestedProfileId);
       const activeProfile = requestedProfile || eligibleProfiles.find((profile) => profile.id === selectedPieceId) || eligibleProfiles.find((profile) => profile.id === 'season-' + (activeSeason || season)) || null;
@@ -395,7 +395,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
   }, [root, marketsLoaded, predictionDatasetSignature, seasonProfile?.id, scanRequest?.requestId]);
 
   useEffect(() => {
-    if (!root || !seasonProfile || !marketsLoaded || !scanRequest?.requestId || scanRequest.profileId !== seasonProfile.id || scanRequest.mode === 'single-line') return;
+    if (!root || !seasonProfile || !marketsLoaded || !scanRequest?.requestId || scanRequest.profileId !== seasonProfile.id || ['single-line', 'full-ladder-update'].includes(scanRequest.mode)) return;
     const datasetSignature = predictionDatasetSignature;
     const previousRefresh = lastStatsRefreshRef.current;
     if (previousRefresh && previousRefresh.root === root && previousRefresh.profileId === seasonProfile.id && previousRefresh.requestId === scanRequest.requestId && previousRefresh.signature === datasetSignature) return;
@@ -623,7 +623,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
     // Auto controls only the 60-second retry after a no-selection result.
     const attemptKey = scanRequest.requestId + ':' + autoRetryCount + ':' + predictionDatasetSignature;
     if (handledScanRef.current === attemptKey) return;
-    if (scanRequest.mode !== 'single-line' && !statsResolved) return;
+    if (!['single-line', 'full-ladder-update'].includes(scanRequest.mode) && !statsResolved) return;
     handledScanRef.current = attemptKey;
     if (autoRetryTimerRef.current) { window.clearTimeout(autoRetryTimerRef.current); autoRetryTimerRef.current = null; }
     setAutoRetryAt(null); setAutoRetrySeconds(0);
