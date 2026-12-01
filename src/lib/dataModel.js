@@ -388,6 +388,112 @@ export async function readSeasonTrades(root, profile) {
 }
 
 
+
+const CASH_OUT_FILL_STATE_FILE = 'kalshi-cash-out-fills.json';
+
+// Attribute Kalshi sell fills to this app's live committed positions. Shared
+// Play Box orders are apportioned by each piece's share of the original stake.
+export async function applyKalshiCashOutFills(root, fills = []) {
+  if (!root || !Array.isArray(fills) || !fills.length) return { applied: 0, pnl: 0 };
+  const metaDir = await root.getDirectoryHandle(META, { create: true });
+  let state = {};
+  try { state = JSON.parse(await readText(metaDir, CASH_OUT_FILL_STATE_FILE) || '{}'); } catch {}
+  const appliedIds = new Set(Array.isArray(state.appliedFillIds) ? state.appliedFillIds : []);
+  const profiles = await listSeasonProfiles(root);
+  const profileById = new Map(profiles.map((profile) => [profile.id, profile]));
+  const entries = [];
+  for (const profile of profiles) {
+    const trades = await readSeasonTrades(root, profile);
+    for (const trade of trades) {
+      if (trade.paper || !trade.ticker || !trade.orderId || !(Number(trade.fillCount) > 0)) continue;
+      if (/^(closed|settled|resolved|won|lost)$/i.test(String(trade.status || '')) ||
+          ['resolved', 'settled'].includes(String(trade.resolutionStatus || '').toLowerCase())) continue;
+      const stake = Math.max(0, Number(trade.stake ?? trade.allocation) || 0);
+      const combinedStake = Math.max(stake, Number(trade.combinedOrderStake) || stake);
+      const filled = Math.max(0, Number(trade.fillCount) || 0) * (combinedStake > 0 ? stake / combinedStake : 0);
+      const available = Math.max(0, filled - (Number(trade.cashOutContracts) || 0));
+      if (available > 0) entries.push({ profileId: profile.id, trade, available });
+    }
+  }
+  let applied = 0;
+  let totalPnl = 0;
+  const orderedFills = [...fills].sort((a, b) =>
+    (Date.parse(a.created_time || a.created_at || '') || 0) - (Date.parse(b.created_time || b.created_at || '') || 0)
+  );
+  for (const fill of orderedFills) {
+    const fillId = String(fill.fill_id || fill.trade_id || fill.id || '');
+    if (!fillId || appliedIds.has(fillId) || String(fill.action || '').toLowerCase() !== 'sell') continue;
+    const ticker = String(fill.ticker || '');
+    const side = String(fill.side || '').toUpperCase();
+    if (!ticker || !['YES', 'NO'].includes(side)) continue;
+    const quantity = Number(fill.count_fp ?? fill.count ?? fill.quantity);
+    if (!(quantity > 0)) continue;
+    const rawPrice = side === 'YES' ? (fill.yes_price_dollars ?? fill.yes_price) : (fill.no_price_dollars ?? fill.no_price);
+    let sellPrice = Number(rawPrice);
+    if (!Number.isFinite(sellPrice)) continue;
+    if (sellPrice > 1) sellPrice /= 100;
+    if (sellPrice < 0 || sellPrice > 1) continue;
+
+    const matches = entries.filter((entry) => entry.available > 0 &&
+      String(entry.trade.ticker) === ticker && String(entry.trade.side || '').toUpperCase() === side);
+    const totalAvailable = matches.reduce((sum, entry) => sum + entry.available, 0);
+    if (!(totalAvailable > 0)) continue;
+    const amountToAllocate = Math.min(quantity, totalAvailable);
+    const allocations = matches.map((entry) => ({
+      entry,
+      qty: Math.min(entry.available, amountToAllocate * entry.available / totalAvailable),
+    }));
+    let allocated = allocations.reduce((sum, item) => sum + item.qty, 0);
+    for (const item of allocations) {
+      if (allocated >= amountToAllocate - 1e-8) break;
+      const extra = Math.min(item.entry.available - item.qty, amountToAllocate - allocated);
+      item.qty += extra;
+      allocated += extra;
+    }
+
+    const profileChanges = new Map();
+    let fillPnl = 0;
+    for (const { entry, qty } of allocations) {
+      if (!(qty > 0)) continue;
+      const trade = entry.trade;
+      const entryPrice = Number(trade.price ?? (Number(trade.marketProbability) * 100)) / 100;
+      if (!(entryPrice >= 0 && entryPrice <= 1)) continue;
+      const soldContracts = Math.round(qty * 10000) / 10000;
+      const pnl = Math.round((sellPrice - entryPrice) * soldContracts * 100) / 100;
+      await updateTradeRecord(root, trade.id, {
+        cashOutContracts: Math.round(((Number(trade.cashOutContracts) || 0) + soldContracts) * 10000) / 10000,
+        cashOutProceeds: Math.round(((Number(trade.cashOutProceeds) || 0) + soldContracts * sellPrice) * 100) / 100,
+        cashOutCostBasis: Math.round(((Number(trade.cashOutCostBasis) || 0) + soldContracts * entryPrice) * 100) / 100,
+        cashOutPnl: Math.round(((Number(trade.cashOutPnl) || 0) + pnl) * 100) / 100,
+        cashOutFillIds: [...new Set([...(trade.cashOutFillIds || []), fillId])],
+      });
+      entry.available = Math.max(0, entry.available - soldContracts);
+      fillPnl += pnl;
+      const change = profileChanges.get(entry.profileId) || { pnl: 0, loss: 0 };
+      change.pnl += pnl;
+      if (pnl < 0) change.loss += Math.abs(pnl);
+      profileChanges.set(entry.profileId, change);
+    }
+    for (const [profileId, change] of profileChanges) {
+      const profile = profileById.get(profileId);
+      if (!profile) continue;
+      const updated = await updateSeasonProfile(root, profileId, {
+        cashOutNetAdjustment: Math.round(((Number(profile.cashOutNetAdjustment) || 0) + change.pnl) * 100) / 100,
+        // Realized losses lower the reusable allocation; gains never raise it.
+        originalAllocation: Math.max(0, Math.round((Number(profile.originalAllocation ?? profile.initialBalance ?? profile.balance ?? 0) - change.loss) * 100) / 100),
+      });
+      profileById.set(profileId, updated);
+    }
+    appliedIds.add(fillId);
+    applied += 1;
+    totalPnl += fillPnl;
+  }
+  await writeText(metaDir, CASH_OUT_FILL_STATE_FILE, JSON.stringify({
+    appliedFillIds: [...appliedIds], updatedAt: new Date().toISOString(),
+  }, null, 2) + '\n');
+  return { applied, pnl: Math.round(totalPnl * 100) / 100 };
+}
+
 export async function splitSeasonPiece(root, profile, requestedCount) {
   const count = Math.max(2, Math.min(20, Math.floor(Number(requestedCount) || 0)));
   if (!profile?.id || !Number.isFinite(Number(profile.balance)) || Number(profile.balance) <= 0) {
