@@ -793,6 +793,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
               pieceInstruction: piecePrompt || seasonProfile.piecePrompt || '',
               season: stats.season || new Date().getFullYear(),
               root,
+              forceRefresh: true,
             });
             let rungVerdict = rungReview.verdict || 'REVIEW';
             const finalProbabilityRaw = rungReview?.interrogation?.probabilityYes;
