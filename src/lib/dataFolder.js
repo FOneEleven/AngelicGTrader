@@ -124,3 +124,17 @@ export function bucketForDate(date, today = new Date()) {
   const diff = iso(new Date(date)) - iso(today);
   return diff === 0 ? 'week1' : diff === 1 ? 'week2' : diff === 2 ? 'week3' : null;
 }
+
+// Permanently remove every file and subfolder inside the selected local data folder.
+// The folder itself and its saved browser permission remain available for a fresh bootstrap.
+export async function clearDataFolder(root) {
+  if (!root || typeof root.removeEntry !== 'function') {
+    throw new Error('This browser cannot clear the selected data folder.');
+  }
+  const entries = [];
+  for await (const [name] of root.entries()) entries.push(name);
+  for (const name of entries) {
+    await root.removeEntry(name, { recursive: true });
+  }
+  return true;
+}
