@@ -627,7 +627,8 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
     handledScanRef.current = attemptKey;
     if (autoRetryTimerRef.current) { window.clearTimeout(autoRetryTimerRef.current); autoRetryTimerRef.current = null; }
     setAutoRetryAt(null); setAutoRetrySeconds(0);
-    if (scanRequest.mode === 'single-line') {
+    if (scanRequest.mode === 'single-line' || scanRequest.mode === 'full-ladder-update') {
+      const fullLadderUpdate = scanRequest.mode === 'full-ladder-update';
       (async () => {
         setBusy(true); setError('');
         let record = null;
@@ -671,7 +672,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           const stats = statsEntry?.data;
           if (!stats?.team || !stats?.opponent) throw new Error('Current team and opponent statistics are not available for this matchup.');
           const side = targetSide;
-          // A single-line review refreshes the entire saved matchup ladder first.
+          // Review analyzes only the selected rung. Update reanalyzes the full ladder.
           // Final Interrogation remains scoped to the selected ticker below.
           const freshMarkets = await fetchSportsMarkets();
           const ladderSource = livePrediction?.lines?.length
@@ -690,24 +691,27 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
               gameTime: prediction.occurrenceTime || prediction.gameTime || null,
             };
           });
+          const selectedRungMarket = refreshedLadderMarkets.find((item) => item.ticker === targetTicker);
+          const marketsToAnalyze = fullLadderUpdate ? refreshedLadderMarkets : [selectedRungMarket].filter(Boolean);
+          if (!marketsToAnalyze.length) throw new Error('The selected Dashboard rung is missing from the saved ladder.');
           const ladderRequest = {
             predictionKey: prediction.key,
             league, team: prediction.team, opponent: stats.opponent?.name || '',
             closeTime: prediction.closeTime || record.closeTime || null,
             gameTime: prediction.occurrenceTime || prediction.gameTime || null,
-            markets: refreshedLadderMarkets,
+            markets: marketsToAnalyze,
             teamStats: { ...stats.team, modelInputs: stats.modelInputs, recentGames: stats.recentGames, dataQuality: stats.dataQuality },
             opponentStats: stats.opponent,
             context: league === 'MLB'
               ? { source: stats.provider, season: stats.season, statisticsFetchedAt: stats.fetchedAt, mlb: { weather: stats.weather, schedule: stats.schedule, modelInputs: stats.modelInputs, dataQuality: stats.dataQuality } }
               : { source: 'ESPN', season: stats.season, seasonType: stats.seasonType, statisticsFetchedAt: stats.fetchedAt },
           };
-          setProgress('Reanalyzing complete ladder · ' + prediction.team + ' · ' + refreshedLadderMarkets.length + ' lines');
-          setBatchStatus({ phase: 'analysis-internet', message: 'OpenAI is reanalyzing every rung in the selected matchup ladder.', batch: 1, total: 1, ladders: 1, lines: refreshedLadderMarkets.length });
-          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'SINGLE-LINE REQUEST · refreshing complete ladder · matchup=' + prediction.team + ' vs ' + opponent + ' · lines=' + refreshedLadderMarkets.length }]);
+          setProgress((fullLadderUpdate ? 'Updating complete ladder · ' : 'Reviewing selected line · ') + prediction.team + ' · ' + (fullLadderUpdate ? refreshedLadderMarkets.length + ' lines' : line.line));
+          setBatchStatus({ phase: 'analysis-internet', message: fullLadderUpdate ? 'OpenAI is reanalyzing every rung in the selected matchup ladder.' : 'OpenAI is analyzing only the selected Dashboard rung.', batch: 1, total: 1, ladders: 1, lines: marketsToAnalyze.length });
+          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: (fullLadderUpdate ? 'FULL-LADDER UPDATE' : 'SINGLE-LINE REVIEW') + ' · matchup=' + prediction.team + ' vs ' + opponent + ' · analyzed lines=' + marketsToAnalyze.length }]);
           const ladderResponse = await analyzeMarketBatch([ladderRequest]);
           const ladderAnalysisByTicker = new Map();
-          for (const rungMarket of refreshedLadderMarkets) {
+          for (const rungMarket of marketsToAnalyze) {
             const rungAnalysis = ladderResponse.get(rungMarket.ticker);
             if (!rungAnalysis?.prediction) throw new Error('Complete ladder analysis omitted ' + rungMarket.ticker + '. No partial ladder update was saved.');
             ladderAnalysisByTicker.set(rungMarket.ticker, rungAnalysis);
@@ -716,6 +720,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           const refreshedLadderLines = refreshedLadderMarkets.map((rungMarket) => {
             const prior = ladderSource.find((item) => item.ticker === rungMarket.ticker) || {};
             const rungAnalysis = ladderAnalysisByTicker.get(rungMarket.ticker);
+            if (!rungAnalysis?.prediction) return { ...prior, ...rungMarket };
             const yesProbability = Number(rungAnalysis.prediction.probabilityYes);
             return {
               ...prior, ...rungMarket,
@@ -845,8 +850,8 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           };
           updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FINAL INTERROGATION · ' + JSON.stringify(diagnostic) }]);
           onActivity?.('SINGLE_LINE_ANALYSIS', record.ticker + ' ' + side + ' final-interrogated · verdict=' + verdict);
-          setProgress('Complete ladder analysis refreshed (' + refreshedLadderLines.length + ' lines); selected line Final Interrogation returned ' + verdict + '.');
-          setBatchStatus({ phase: 'complete', message: 'Complete ladder analysis and selected-line Final Interrogation saved.', batch: 1, total: 1, ladders: 1, lines: refreshedLadderLines.length });
+          setProgress((fullLadderUpdate ? 'Full ladder update' : 'Single-line review') + ' complete · ' + (fullLadderUpdate ? refreshedLadderLines.length + ' ladder lines' : '1 selected line') + ' analyzed; Final Interrogation returned ' + verdict + '.');
+          setBatchStatus({ phase: 'complete', message: (fullLadderUpdate ? 'Full ladder model analysis' : 'Selected-line model analysis') + ' and selected-line Final Interrogation saved.', batch: 1, total: 1, ladders: 1, lines: marketsToAnalyze.length });
           finishScan({ profileId: seasonProfile.id, selected: false, targetRecordId: record.id, postAction: scanRequest.postAction || { type: 'default' }, reason: 'single-line-analysis-complete' });
         } catch (error) {
           const failureMessage = error.message || 'Single-line final interrogation failed';
