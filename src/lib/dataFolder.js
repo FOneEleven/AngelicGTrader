@@ -195,7 +195,7 @@ export async function clearDataFolder(root) {
   // Season folders contain piece profiles and their committed trade mechanics.
   // Empty files in place; retain all directory handles.
   for await (const [name, handle] of root.entries()) {
-    if (handle.kind === 'directory' && /^season-\\d+$/.test(name)) {
+    if (handle.kind === 'directory' && /^season-[0-9]+$/.test(name)) {
       await clearDirectoryContents(handle);
     }
   }
