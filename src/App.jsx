@@ -654,12 +654,19 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       ? (String(r.side || 'YES').toUpperCase() === 'NO' ? 1 - savedRungProbabilityYes : savedRungProbabilityYes)
       : selectedRung?.sideProbability != null && Number(selectedRung.sideProbability) > 0 && Number(selectedRung.sideProbability) <= 1
         ? Number(selectedRung.sideProbability) : null;
-    const savedFinalProbabilityRaw = isOriginalRung && r.finalSideProbability != null
-      ? Number(r.finalSideProbability)
-      : NaN;
-    const hasEvaluatedFinalProbability = isOriginalRung &&
-      (r.finalProbabilityEvaluated === true || r.finalInterrogation?.interrogation?.probabilityEvaluated === true) &&
-      Number.isFinite(savedFinalProbabilityRaw) && savedFinalProbabilityRaw >= 0 && savedFinalProbabilityRaw <= 1;
+    const selectedRungFinalInterrogation = selectedRung?.finalInterrogation || (isOriginalRung ? r.finalInterrogation : null);
+    const selectedRungInterrogatedAt = selectedRung?.finalInterrogatedAt || selectedRung?.singleLineAnalyzedAt ||
+      (isOriginalRung ? (r.finalInterrogatedAt || r.singleLineAnalyzedAt) : null);
+    const selectedRungInterrogatedMs = Date.parse(selectedRungInterrogatedAt || '');
+    const selectedRungIsStale = !Number.isFinite(selectedRungInterrogatedMs) || Date.now() - selectedRungInterrogatedMs > 2 * 60 * 60 * 1000;
+    const savedFinalProbabilityRaw = selectedRung?.finalSideProbability != null
+      ? Number(selectedRung.finalSideProbability)
+      : (isOriginalRung && r.finalSideProbability != null ? Number(r.finalSideProbability) : NaN);
+    const hasEvaluatedFinalProbability = (
+      selectedRung
+        ? (selectedRung.finalProbabilityEvaluated === true || selectedRungFinalInterrogation?.interrogation?.probabilityEvaluated === true)
+        : (r.finalProbabilityEvaluated === true || r.finalInterrogation?.interrogation?.probabilityEvaluated === true)
+    ) && Number.isFinite(savedFinalProbabilityRaw) && savedFinalProbabilityRaw >= 0 && savedFinalProbabilityRaw <= 1;
     const savedFinalProbability = hasEvaluatedFinalProbability ? savedFinalProbabilityRaw : null;
     // A legacy placeholder or an eligibility-only review must never override
     // the probability actually saved for this rung by AnalyzeMarket.
@@ -692,10 +699,10 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       finalSideProbability: savedFinalProbability,
       marketProbability: selectedAsk ?? r.marketProbability,
       payoutMultiple: selectedAsk != null && selectedAsk > 0 ? 1 / selectedAsk : r.payoutMultiple,
-      analysisBlocked: isOriginalRung ? r.analysisBlocked : true,
-      analysisNeedsReviewForSelectedRung: !isOriginalRung,
-      finalVerdict: isOriginalRung ? r.finalVerdict : 'REVIEW',
-      finalInterrogation: isOriginalRung ? r.finalInterrogation : null,
+      analysisBlocked: isOriginalRung ? r.analysisBlocked : selectedRungIsStale,
+      analysisNeedsReviewForSelectedRung: !!selectedRung && !isOriginalRung && selectedRungIsStale,
+      finalVerdict: isOriginalRung ? r.finalVerdict : (selectedRung?.finalVerdict || 'REVIEW'),
+      finalInterrogation: isOriginalRung ? r.finalInterrogation : selectedRungFinalInterrogation,
     };
     const price = Number(displayRecord.price);
     // The currently selected side's executable ask is authoritative; never let a
