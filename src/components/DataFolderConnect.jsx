@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { FolderOpen, ShieldCheck, AlertTriangle, CheckCircle2, Trash2 } from 'lucide-react';
 import {
-  isSupported, pickDataFolder, getSavedFolder, requestSavedPermission, clearDataFolder,
+  isSupported, pickDataFolder, getSavedFolder, requestSavedPermission, clearDataFolder, pauseDataFolderMonitor, resumeDataFolderMonitor,
 } from '../lib/dataFolder';
 import { bootstrapDataFolder, readIndex } from '../lib/dataModel';
 import KalshiConnect from './KalshiConnect';
@@ -66,6 +66,7 @@ export default function DataFolderConnect({ onFolderReady, onAccountChange }) {
     try {
       setError('');
       setClearing(true);
+      await pauseDataFolderMonitor();
       await clearDataFolder(folderHandle);
       onAccountChange?.(null);
       setFolderVersion((version) => version + 1);
@@ -73,6 +74,7 @@ export default function DataFolderConnect({ onFolderReady, onAccountChange }) {
     } catch (e) {
       setError(e.message || 'Could not clear the local data folder');
     } finally {
+      resumeDataFolderMonitor();
       setClearing(false);
     }
   }
