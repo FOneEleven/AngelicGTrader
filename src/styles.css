@@ -5,7 +5,6 @@
     --text: #f5f7fa;
     --text-dim: #91a0b8;
     --accent: #45f3a3;
-    --accent-glow: rgba(69, 243, 163, 0.25);
     --gold: #e8c46a;
 }
 
@@ -17,113 +16,198 @@ html,
 body,
 #root {
     margin: 0;
+    width: 100%;
     min-height: 100%;
 }
 
 body {
-    background: radial-gradient( circle at top right, rgba(69, 243, 163, 0.08), transparent 35% ), linear-gradient( 180deg, #06080d 0%, #0a0d12 100% );
+    background: radial-gradient( circle at top right, rgba(69,243,163,.08), transparent 35% ), linear-gradient( 180deg, #06080d 0%, #0a0d12 100% );
     color: var(--text);
     font-family: Inter, "Segoe UI", sans-serif;
 }
 
 .app-shell {
+    display: flex;
     min-height: 100vh;
+}
+
+/* =========================
+   SIDEBAR
+========================= */
+
+.sidebar {
+    width: 330px;
+    min-width: 330px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
     padding: 24px;
-}
-
-/* ====================================
-   HEADER
-==================================== */
-
-.agt-header {
     background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 22px;
-    padding: 22px 28px;
-    box-shadow: 0 0 0 1px rgba(255,255,255,0.02), 0 12px 35px rgba(0,0,0,0.45);
+    border-right: 1px solid var(--border);
+    transition: transform 250ms ease, opacity 250ms ease;
 }
 
-.agt-brand {
+    .sidebar.collapsed {
+        transform: translateX(-100%);
+        opacity: 0;
+        position: fixed;
+        left: 0;
+        top: 0;
+        bottom: 0;
+    }
+
+/* =========================
+   BRANDING
+========================= */
+
+.brand-section {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.brand-row {
     display: flex;
     align-items: center;
     gap: 16px;
 }
 
-/* ====================================
-   HEARTBEAT ICON
-==================================== */
-
 .pulse-logo {
-    width: 62px;
-    height: 62px;
+    width: 68px;
+    height: 68px;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 16px;
+    border-radius: 18px;
     color: var(--accent);
-    background: rgba(69,243,163,0.08);
-    border: 1px solid rgba(69,243,163,0.25);
-    box-shadow: 0 0 24px var(--accent-glow);
+    background: rgba(69,243,163,.08);
+    border: 1px solid rgba(69,243,163,.25);
     animation: pulse 2s infinite;
+}
+
+.brand-title {
+    font-size: 1.7rem;
+    font-weight: 800;
+}
+
+.brand-subtitle {
+    color: var(--gold);
+    font-size: .8rem;
+    letter-spacing: .25em;
+    text-transform: uppercase;
+    line-height: 1.4;
 }
 
 @keyframes pulse {
     0% {
-        box-shadow: 0 0 12px rgba(69,243,163,0.15);
+        box-shadow: 0 0 12px rgba(69,243,163,.15);
     }
 
     50% {
-        box-shadow: 0 0 26px rgba(69,243,163,0.35);
+        box-shadow: 0 0 30px rgba(69,243,163,.45);
     }
 
     100% {
-        box-shadow: 0 0 12px rgba(69,243,163,0.15);
+        box-shadow: 0 0 12px rgba(69,243,163,.15);
     }
 }
 
-/* ====================================
-   BRANDING
-==================================== */
+/* =========================
+   SIDEBAR BUTTON
+========================= */
 
-.brand-title {
-    font-size: 1.8rem;
-    font-weight: 800;
-    letter-spacing: 0.04em;
-    color: var(--text);
+.menu-toggle {
+    width: 100%;
+    height: 48px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--accent);
+    cursor: pointer;
 }
 
-.brand-subtitle {
-    margin-top: 4px;
-    color: var(--gold);
-    font-size: 0.8rem;
-    font-weight: 700;
-    letter-spacing: 0.28em;
-    text-transform: uppercase;
+    .menu-toggle:hover {
+        border-color: var(--accent);
+    }
+
+/* =========================
+   NAVIGATION
+========================= */
+
+.sidebar-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
 }
 
-/* ====================================
-   MOBILE
-==================================== */
-
-@media (max-width: 768px) {
-    .app-shell {
-        padding: 12px;
-    }
-
-    .agt-header {
-        padding: 18px;
-    }
-
-    .brand-title {
-        font-size: 1.4rem;
-    }
-
-    .brand-subtitle {
-        letter-spacing: 0.15em;
-    }
-
-    .pulse-logo {
-        width: 52px;
-        height: 52px;
-    }
+.sidebar-tab {
+    position: relative;
+    width: 100%;
+    height: 54px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 14px;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    color: var(--text-dim);
+    cursor: pointer;
+    transition: transform .15s ease, border-color .15s ease, background-color .15s ease, color .15s ease, box-shadow .15s ease;
 }
+
+    .sidebar-tab span {
+        flex: 1;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .sidebar-tab:hover {
+        transform: translateX(4px);
+        color: white;
+        border-color: var(--accent);
+        background: rgba(69,243,163,.06);
+        box-shadow: 0 0 12px rgba(69,243,163,.12);
+    }
+
+    .sidebar-tab.active {
+        color: var(--accent);
+        border-color: var(--accent);
+        background: linear-gradient( 90deg, rgba(69,243,163,.22), rgba(69,243,163,.05) );
+        box-shadow: 0 0 24px rgba(69,243,163,.18);
+    }
+
+        .sidebar-tab.active::before {
+            content: "";
+            position: absolute;
+            left: 0;
+            top: 8px;
+            bottom: 8px;
+            width: 4px;
+            background: var(--accent);
+            border-radius: 0 4px 4px 0;
+        }
+
+/* =========================
+   CONTENT
+========================= */
+
+.content-area {
+    flex: 1;
+    min-width: 0;
+    padding: 32px;
+    transition: all .25s ease;
+}
+
+.page-placeholder {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 32px;
+    min-height: 600px;
+}
+
+/* =========================
+   REOPEN BUTTON
+=
