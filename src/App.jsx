@@ -852,7 +852,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
                     </div>
                     <div className="qualified-ladder-controls">
                       <small className="qualified-ladder-elapsed" title={finalInterrogationTimestamp(first) == null ? 'No Final Interrogation timestamp saved' : new Date(finalInterrogationTimestamp(first)).toLocaleString()}>Last Final Interrogation · {formatElapsedSince(finalInterrogationTimestamp(first), dashboardClock)}</small>
-                      <button className="secondary-btn qualified-ladder-update" disabled={!first.isQualifiedCandidate || !dataFolder?.handle} onClick={() => onRunSingleLineAnalysis?.(sourcePiece || seasonProfiles.find((piece) => piece.id === first.seasonPieceId) || seasonProfiles.find((piece) => piece.activePlayer !== false) || null, headerReviewRecord)}><RefreshCw size={13}/> Update</button>
+                      <button className="secondary-btn qualified-ladder-update" disabled={!first.isQualifiedCandidate || !dataFolder?.handle} onClick={() => onRunSingleLineAnalysis?.(sourcePiece || seasonProfiles.find((piece) => piece.id === first.seasonPieceId) || seasonProfiles.find((piece) => piece.activePlayer !== false) || null, headerReviewRecord, { fullLadder: true })}><RefreshCw size={13}/> Update</button>
                       <span className={`dashboard-event-status ${dashboardEventStatusClass(first)}`}>{dashboardEventStatus(first, dashboardClock)}</span><span className="status-pill">Qualified review ladder</span>
                     </div>
                   </div>
@@ -1939,7 +1939,7 @@ export default function App() {
     setActive('Dashboard');
   }, []);
 
-  const handleRunSingleLineAnalysis = useCallback(async (profile, record) => {
+  const handleRunSingleLineAnalysis = useCallback(async (profile, record, { fullLadder = false } = {}) => {
     if (!record || !dataFolder?.handle) return;
     setAutoPlayLock(false);
     let resolvedProfile = profile;
@@ -1955,8 +1955,9 @@ export default function App() {
       window.alert('Cannot start analysis because no season piece profile is available. Open Season Manager and restore or create a season piece first.');
       return;
     }
-    const requestId = 'single-line-' + resolvedProfile.id + '-' + record.id + '-' + record.ticker + '-' + Date.now();
-    setScanRequest({ profileId: resolvedProfile.id, requestId, mode: 'single-line', targetRecordId: record.id, targetTicker: record.ticker, targetSide: record.side, postAction: { type: 'return-to-dashboard', cache: { targetRecordId: record.id, refreshDashboard: true } } });
+    const requestMode = fullLadder ? 'full-ladder-update' : 'single-line';
+    const requestId = requestMode + '-' + resolvedProfile.id + '-' + record.id + '-' + record.ticker + '-' + Date.now();
+    setScanRequest({ profileId: resolvedProfile.id, requestId, mode: requestMode, targetRecordId: record.id, targetTicker: record.ticker, targetSide: record.side, postAction: { type: 'return-to-dashboard', cache: { targetRecordId: record.id, refreshDashboard: true } } });
     setActive('AI Predictions');
   }, [dataFolder]);
 
