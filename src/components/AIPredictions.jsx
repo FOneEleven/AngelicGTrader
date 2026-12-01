@@ -806,13 +806,15 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             finalEdge: finalProbabilityEvaluated ? finalSideProbability - ask : null,
             ticker: targetTicker, line: line.line, side,
             market: prediction.team + ' over ' + line.line + (league === 'MLB' ? ' runs' : ' pts'),
-            finalInterrogation: review, finalInterrogatedAt: analyzedAt,
-            singleLineAnalyzedAt: analyzedAt, analysisBlocked: false,
+            finalInterrogation: { ...review, interrogatedAt: analyzedAt, completedAt: analyzedAt, timestamp: analyzedAt },
+            finalInterrogatedAt: analyzedAt, singleLineAnalyzedAt: analyzedAt, updatedAt: analyzedAt,
+            analysisBlocked: false,
             ladderLines: refreshedLadderLines.map((rung) => rung.ticker === targetTicker ? {
               ...rung, finalInterrogatedAt: analyzedAt, finalVerdict: verdict,
               finalSideProbability: finalProbabilityEvaluated ? finalSideProbability : null,
               finalProbabilityYes: finalProbabilityEvaluated ? finalProbability : null,
               finalProbabilityEvaluated,
+              finalInterrogation: { ...review, interrogatedAt: analyzedAt, completedAt: analyzedAt, timestamp: analyzedAt },
             } : rung),
             baselineAnalysis: selectedAnalysis?.prediction || null,
             status: 'qualified-' + String(verdict).toLowerCase(),
@@ -828,7 +830,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           if (!updated) throw new Error('The review record could not be updated in metadata.');
           const interrogationForLog = review?.interrogation || {};
           const diagnostic = {
-            mode: 'single-line', ticker: record.ticker, matchup: record.matchup || record.event || '',
+            mode: 'single-line', ticker: targetTicker, matchup: record.matchup || record.event || '',
             line: record.line ?? record.marketLine ?? null, side, verdict,
             baselineProbability: probability, finalProbability: finalProbabilityEvaluated ? finalProbability : null,
             probabilityEvaluated: finalProbabilityEvaluated, ask, payoutMultiple: ask > 0 ? 1 / ask : null,
