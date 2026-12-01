@@ -757,7 +757,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
           <option value="">Select piece</option>
           {eligiblePieces.map((p) => <option key={p.id} value={p.id}>{p.name + ' · ' + (p.paperMode ? 'Paper' : 'Live') + ' · ' + String.fromCharCode(36) + Number(p.originalAllocation ?? p.initialBalance ?? p.balance ?? p.quotaValue).toFixed(2)}</option>)}
         </select>
-        <button className="secondary-btn" disabled={placingRecordId === r.id || (needsSingleLineReview ? !canReviewSelection : !canQueueSelection)} onClick={() => needsSingleLineReview ? onRunSingleLineAnalysis?.(selectedPiece || seasonProfiles.find((p) => p.id === r.seasonPieceId) || seasonProfiles.find((p) => p.activePlayer !== false) || null, displayRecord) : placeDashboardRecord(displayRecord)}>{placingRecordId === r.id ? 'Adding…' : queuedForPiece ? 'In Play Box' : alreadyCommittedInMode ? 'Already placed' : committed ? 'Piece committed' : needsSingleLineReview ? 'Review' : selectedPiece ? 'Add to Play Box' : 'Select piece'}</button>
+        <button className="secondary-btn" disabled={placingRecordId === r.id || (needsSingleLineReview ? !canReviewSelection : !canQueueSelection)} onClick={() => needsSingleLineReview ? onRunSingleLineAnalysis?.(selectedPiece || seasonProfiles.find((p) => p.id === r.seasonPieceId) || seasonProfiles.find((p) => p.activePlayer !== false) || null, { ...displayRecord, ...(selectedRung ? { ticker: selectedRung.ticker, line: selectedRung.line, yesAsk: selectedRung.yesAsk ?? displayRecord.yesAsk, noAsk: selectedRung.noAsk ?? displayRecord.noAsk } : {}), side: displayRecord.side || r.side || 'YES' }) : placeDashboardRecord(displayRecord)}>{placingRecordId === r.id ? 'Adding…' : queuedForPiece ? 'In Play Box' : alreadyCommittedInMode ? 'Already placed' : committed ? 'Piece committed' : needsSingleLineReview ? 'Review' : selectedPiece ? 'Add to Play Box' : 'Select piece'}</button>
         {displayRecord.isQualifiedCandidate && (needsSingleLineReview || displayRecord.scoreboardBlocked || String(displayRecord.finalVerdict || '').toUpperCase() !== 'KEEP') && <small className="record-action-message">{needsSingleLineReview ? 'Run Review to refresh this rung. When it returns, this action switches to Add to Play Box; the verdict itself does not lock placement.' : displayRecord.scoreboardBlocked ? 'The live scoreboard is unverified. This review status is advisory, not a placement lock.' : 'Final Interrogation did not return KEEP. This verdict is advisory, not a placement lock.'}</small>}
         {recordActionMessage[r.id] && <small className="record-action-message">{recordActionMessage[r.id]}</small>}
         {committed && <small className="record-action-message">Piece already committed this week.</small>}
@@ -818,6 +818,18 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
               {recordBucketExpanded[bucket.key] && <div className="resolution-bucket-scroll records-bucket-scroll">{bucket.items.map((ladder) => {
                 const first = ladder.lines[0];
                 const sourcePiece = seasonProfiles.find((piece) => piece.id === first.seasonPieceId);
+                const headerLadderLines = Array.isArray(first.ladderLines) ? first.ladderLines : [];
+                const headerOriginalIndex = Math.max(0, headerLadderLines.findIndex((item) => item.ticker === first.ticker));
+                const headerSelectedIndex = Math.max(0, Math.min(
+                  Number.isInteger(recordRungIndex[first.id]) ? recordRungIndex[first.id] : headerOriginalIndex,
+                  Math.max(0, headerLadderLines.length - 1)
+                ));
+                const headerSelectedRung = headerLadderLines[headerSelectedIndex] || null;
+                const headerReviewRecord = headerSelectedRung ? {
+                  ...first, ticker: headerSelectedRung.ticker, line: headerSelectedRung.line,
+                  yesAsk: headerSelectedRung.yesAsk ?? first.yesAsk,
+                  noAsk: headerSelectedRung.noAsk ?? first.noAsk,
+                } : first;
                 return <section className="panel qualified-record-ladder" id={'dashboard-record-' + first.id} key={ladder.key} style={{padding:14}}>
                   <div className="panel-heading" style={{marginBottom:10}}>
                     <div>
@@ -826,7 +838,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
                     </div>
                     <div className="qualified-ladder-controls">
                       <small className="qualified-ladder-elapsed" title={finalInterrogationTimestamp(first) == null ? 'No Final Interrogation timestamp saved' : new Date(finalInterrogationTimestamp(first)).toLocaleString()}>Last Final Interrogation · {formatElapsedSince(finalInterrogationTimestamp(first), dashboardClock)}</small>
-                      <button className="secondary-btn qualified-ladder-update" disabled={!first.isQualifiedCandidate || !dataFolder?.handle} onClick={() => onRunSingleLineAnalysis?.(sourcePiece || seasonProfiles.find((piece) => piece.id === first.seasonPieceId) || seasonProfiles.find((piece) => piece.activePlayer !== false) || null, first)}><RefreshCw size={13}/> Update</button>
+                      <button className="secondary-btn qualified-ladder-update" disabled={!first.isQualifiedCandidate || !dataFolder?.handle} onClick={() => onRunSingleLineAnalysis?.(sourcePiece || seasonProfiles.find((piece) => piece.id === first.seasonPieceId) || seasonProfiles.find((piece) => piece.activePlayer !== false) || null, headerReviewRecord)}><RefreshCw size={13}/> Update</button>
                       <span className={`dashboard-event-status ${dashboardEventStatusClass(first)}`}>{dashboardEventStatus(first, dashboardClock)}</span><span className="status-pill">Qualified review ladder</span>
                     </div>
                   </div>
