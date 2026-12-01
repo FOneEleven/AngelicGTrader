@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ShieldCheck, Wallet, RefreshCw, Link2, Unlink, AlertCircle } from 'lucide-react';
-import { appendActivity } from '../lib/dataModel';
+import { appendActivity, applyKalshiCashOutFills } from '../lib/dataModel';
 
 const API = 'https://angelicgtrader-dvhgf4dhc6hahqhs.westus3-01.azurewebsites.net/api/KalshiAccount';
 const META_FILE = 'kalshi-connection.json';
@@ -193,7 +193,70 @@ export default function KalshiConnect({ dataFolderHandle, onAccountChange }) {
       const writer = await file.createWritable();
       await writer.write(JSON.stringify(store, null, 2));
       await writer.close();
-      setNotice('Kalshi account connected. Imported ' + fresh.length + ' new fills.' + (result.truncated ? ' Pagination cap reached; additional older records need a separate backfill.' : ''));
+      const cashOutSync = await applyKalshiCashOutFills(dataFolderHandle, result.fills);
+      setNotice('Kalshi account connected. Imported ' + fresh.length + ' new fills.' +
+        (cashOutSync.applied ? ' Applied ' + cashOutSync.applied + ' early cash-out fill(s); piece P/L ' + (cashOutSync.pnl >= 0 ? '+' : '') + '
+      return fresh.length;
+    })();
+    historySyncRef.current.set(accountId, task);
+    try { return await task; }
+    finally { historySyncRef.current.delete(accountId); }
+  }
+  async function refresh() {
+    if (!saved) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await verifyAndLoad(saved);
+      await importKalshiHistory(saved);
+    } catch (e) { setError(e.message || 'Could not refresh Kalshi balance.'); }
+    finally { setBusy(false); }
+  }
+
+  async function disconnect() {
+    if (!dataFolderHandle) return;
+    await removeConnection(dataFolderHandle);
+    setSaved(null); setBalance(null); setError(''); onAccountChange?.(null); setNotice('Local Kalshi connection removed. You can also revoke the API key in Kalshi settings.');
+  }
+
+  return <section className="kalshi-connect">
+    <div className="kalshi-connect-head">
+      <div className="kalshi-connect-title"><span className="kalshi-connect-icon"><Wallet size={19}/></span><div><h2>Kalshi account</h2><p>{saved ? 'Connected account' : 'Connect your Kalshi account'}</p></div></div>
+      {saved ? <span className="kalshi-connected"><i/> Connected</span> : <span className="kalshi-disconnected">Not connected</span>}
+    </div>
+    {saved && balance ? <div className="kalshi-account-summary">
+      <div><small>ACCOUNT</small><b>{saved.nickname || 'Kalshi Account'}</b><span>{balance.environment === 'demo' ? 'Demo account' : 'Production account'}</span></div>
+      <div className="kalshi-balance"><small>AVAILABLE BALANCE</small><strong>${Number(balance.balanceDollars || 0).toFixed(2)}</strong><span>Portfolio value: ${Number(balance.portfolioValueDollars || 0).toFixed(2)}</span></div>
+      <button className="secondary-btn" onClick={refresh} disabled={busy}><RefreshCw size={14}/> Refresh</button>
+      <button className="secondary-btn" onClick={() => { setShowForm(true); setShowGuide(false); }}>Replace credentials</button>
+      <button className="text-btn" onClick={disconnect}><Unlink size={14}/> Disconnect</button>
+    </div> : saved ? <div className="kalshi-saved-row"><ShieldCheck size={17}/> Account connection saved. Refresh to verify the account and load its balance.<button className="secondary-btn" onClick={refresh} disabled={busy}>{busy ? 'Checking…' : 'Load balance'}</button><button className="secondary-btn" onClick={() => { setShowForm(true); setShowGuide(false); }}>Replace credentials</button></div> : <div className="kalshi-connect-actions">
+      <button className="primary-btn" onClick={() => { setShowForm((v) => !v); setShowGuide(true); }} disabled={!dataFolderHandle}><Link2 size={15}/> Connect Kalshi</button>
+      {!dataFolderHandle && <span>Connect the data folder first to save encrypted credentials locally.</span>}
+      <button className="text-btn" onClick={() => setShowGuide((v) => !v)}>API key setup tutorial</button>
+    </div>}
+    {showGuide && <div className="kalshi-guide">
+      <b>Creating the Kalshi API key</b>
+      <ol>
+        <li>Open <a href="https://kalshi.com/account/profile" target="_blank" rel="noreferrer">Kalshi account settings</a> and scroll to API Keys.</li>
+        <li>Select <b>Create key</b>. Name it <b>AngelicGTrader</b>.</li>
+        <li>Choose <b>Ed25519</b>. This is the key type this integration expects and the recommended signing algorithm.</li>
+        <li>Use permissions that include account reads (balance) and, to submit live orders from the Play Box, <b>trade write</b>.</li>
+        <li>Save the Key ID and download the private key PEM. Kalshi only displays the private key once.</li>
+      </ol>
+    </div>}
+    {showForm && <div className="kalshi-form">
+      <label>Account label<input value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="Kalshi Account"/></label>
+      <label>API Key ID<input value={keyId} onChange={(e) => setKeyId(e.target.value)} placeholder="Paste the Kalshi API Key ID"/></label>
+      <label>Ed25519 private key<textarea value={privateKey} onChange={(e) => setPrivateKey(e.target.value)} rows={5} placeholder="-----BEGIN PRIVATE KEY-----&#10;…&#10;-----END PRIVATE KEY-----" spellCheck="false"/></label>
+      <div className="kalshi-form-actions"><button className="primary-btn" onClick={connect} disabled={busy}>{busy ? 'Verifying…' : 'Verify and save connection'}</button><button className="secondary-btn" onClick={() => { setShowForm(false); setPrivateKey(''); }}>Cancel</button></div>
+    </div>}
+    {error && <div className="kalshi-error"><AlertCircle size={15}/>{error}</div>}
+    {notice && <div className="kalshi-notice"><ShieldCheck size={15}/>{notice}</div>}
+
+  </section>;
+}
+ + cashOutSync.pnl.toFixed(2) + '.' : '') +
+        (result.truncated ? ' Pagination cap reached; additional older records need a separate backfill.' : ''));
       return fresh.length;
     })();
     historySyncRef.current.set(accountId, task);
