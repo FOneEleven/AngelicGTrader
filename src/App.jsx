@@ -25,6 +25,7 @@ import { finalInterrogateCandidate } from './lib/finalInterrogation';
 import { appendSystemLogs } from './lib/systemLogs';
 import { analyzeMarket } from './lib/analyzeMarket';
 import { teamStatsCacheKey, getCachedTeamStats, setCachedTeamStats } from './lib/teamStatsCache';
+import { acquireDataFolderMonitor } from './lib/dataFolder';
 
 const nav = [
   { label: 'Dashboard', icon: LayoutDashboard, group: 'WORKSPACE' },
@@ -983,6 +984,8 @@ export default function App() {
     let running = false;
     const checkResolutions = async () => {
       if (cancelled || running) return;
+      const releaseMonitor = await acquireDataFolderMonitor();
+      if (!releaseMonitor || cancelled) { releaseMonitor?.(); return; }
       running = true;
       let changed = false;
       try {
@@ -1537,6 +1540,7 @@ export default function App() {
         console.warn('Season resolution check failed:', error);
       } finally {
         running = false;
+        releaseMonitor();
         if (!cancelled && changed) {
           await yieldToBrowser();
           setRefreshKey((value) => value + 1);
@@ -1558,6 +1562,8 @@ export default function App() {
     let running = false;
     const refreshMoneyLinePayouts = async () => {
       if (cancelled || running) return;
+      const releaseMonitor = await acquireDataFolderMonitor();
+      if (!releaseMonitor || cancelled) { releaseMonitor?.(); return; }
       running = true;
       try {
         const records = await readDashboardRecords(root);
@@ -1604,6 +1610,7 @@ export default function App() {
         console.warn('Money-Line Records payout refresh failed:', error);
       } finally {
         running = false;
+        releaseMonitor();
       }
     };
     refreshMoneyLinePayouts();
@@ -1932,6 +1939,8 @@ export default function App() {
     let running = false;
     const tick = async () => {
       if (cancelled || running || autoPlayLock || scanRequest || committingPlayBox) return;
+      const releaseMonitor = await acquireDataFolderMonitor();
+      if (!releaseMonitor || cancelled) { releaseMonitor?.(); return; }
       running = true;
       try {
         const profiles = await listSeasonProfiles(root);
@@ -1956,7 +1965,7 @@ export default function App() {
           await handleStartWeek({ ...attempted, auto: true, autoAttempts: attempts }, { auto: true });
         }
       } catch (error) { console.warn('Auto-play scheduler failed:', error); }
-      finally { running = false; }
+      finally { running = false; releaseMonitor(); }
     };
     const timer = window.setInterval(tick, 60_000);
     return () => { cancelled = true; window.clearInterval(timer); };
