@@ -854,9 +854,9 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           const updated = await updateQualifiedCandidate(root, record.id, {
             finalVerdict: verdict, finalProbabilityYes: finalProbabilityEvaluated ? finalProbability : null,
             finalProbabilityEvaluated,
-            initialFinalProbabilityYes: selectedReviewedRung.initialFinalProbabilityYes ?? record.initialFinalProbabilityYes ?? (finalProbabilityEvaluated ? finalProbability : null),
-            initialFinalSideProbability: selectedReviewedRung.initialFinalSideProbability ?? record.initialFinalSideProbability ?? (finalProbabilityEvaluated ? finalSideProbability : null),
-            initialProbabilityCapturedAt: selectedReviewedRung.initialProbabilityCapturedAt || record.initialProbabilityCapturedAt || (finalProbabilityEvaluated ? analyzedAt : null),
+            initialFinalProbabilityYes: selectedReviewedRung.initialFinalProbabilityYes ?? (record.ticker === targetTicker ? record.initialFinalProbabilityYes : null) ?? (finalProbabilityEvaluated ? finalProbability : null),
+            initialFinalSideProbability: selectedReviewedRung.initialFinalSideProbability ?? (record.ticker === targetTicker ? record.initialFinalSideProbability : null) ?? (finalProbabilityEvaluated ? finalSideProbability : null),
+            initialProbabilityCapturedAt: selectedReviewedRung.initialProbabilityCapturedAt || (record.ticker === targetTicker ? record.initialProbabilityCapturedAt : null) || (finalProbabilityEvaluated ? analyzedAt : null),
             finalSideProbability: finalProbabilityEvaluated ? finalSideProbability : null,
             finalEdge: finalProbabilityEvaluated ? finalSideProbability - ask : null,
             ticker: targetTicker, line: line.line, side,
