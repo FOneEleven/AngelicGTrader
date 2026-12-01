@@ -194,8 +194,10 @@ export default function KalshiConnect({ dataFolderHandle, onAccountChange }) {
       await writer.write(JSON.stringify(store, null, 2));
       await writer.close();
       const cashOutSync = await applyKalshiCashOutFills(dataFolderHandle, result.fills);
-      setNotice('Kalshi account connected. Imported ' + fresh.length + ' new fills.' +
-        (cashOutSync.applied ? ' Applied ' + cashOutSync.applied + ' early cash-out fill(s); piece P/L ' + (cashOutSync.pnl >= 0 ? '+' : '') + '
+      const cashOutMessage = cashOutSync.applied
+        ? ` Applied ${cashOutSync.applied} early cash-out fill(s); piece P/L ${cashOutSync.pnl >= 0 ? '+' : ''}$${cashOutSync.pnl.toFixed(2)}.`
+        : '';
+      setNotice('Kalshi account connected. Imported ' + fresh.length + ' new fills.' + cashOutMessage + (result.truncated ? ' Pagination cap reached; additional older records need a separate backfill.' : ''));
       return fresh.length;
     })();
     historySyncRef.current.set(accountId, task);
