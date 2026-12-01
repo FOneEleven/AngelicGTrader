@@ -258,7 +258,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
         if (!pendingTrade && profile.activePlayer !== false && profileTrades.some(isLoss)) {
           const updated = await updateSeasonProfile(root, profile.id, {
             activePlayer: false, status: 'inactive', selectedLines: [],
-            currentWorth: confirmedWalletReturns(profileTrades),
+            currentWorth: Math.max(0, confirmedWalletReturns(profileTrades) + (Number(profile.cashOutNetAdjustment) || 0)),
             inactiveSince: profile.inactiveSince || new Date().toISOString(),
             inactiveReason: profile.inactiveReason || 'A previously recorded match was a loss.',
           });
@@ -302,7 +302,7 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
       // is pending, so it must never be treated as a retirement signal.
       for (const profile of nextProfiles.filter((item) => ['inactive', 'split'].includes(String(item.status || '').toLowerCase()))) {
         const profileTrades = map[profile.id] || [];
-        const earnedWorth = confirmedWalletReturns(profileTrades);
+        const earnedWorth = Math.max(0, confirmedWalletReturns(profileTrades) + (Number(profile.cashOutNetAdjustment) || 0));
         const corrected = await updateSeasonProfile(root, profile.id, {
           currentWorth: earnedWorth,
           status: profile.status,
@@ -413,19 +413,20 @@ export default function GameDay({ dataFolder, refreshKey, onActivity, onStartWee
   const activePieces = useMemo(() => profiles.filter((profile) => String(profile.status || 'active').toLowerCase() === 'active').map((profile) => {
     const trades = tradesByPiece[profile.id] || [];
     const walletReturned = confirmedWalletReturns(trades);
-    const currentWorth = walletReturned;
+    const currentWorth = Math.max(0, walletReturned + (Number(profile.cashOutNetAdjustment) || 0));
     return { ...profile, pendingCommitment: profile.activePlayer === false && profile.selectedLines?.some((line) => line?.ticker && line.playBoxStatus === 'committed'), trades, earnings: currentWorth, walletReturned, currentWorth };
   }), [profiles, tradesByPiece]);
 
   const reservedPieces = useMemo(() => profiles.filter((profile) => profile.status === 'reserve').map((profile) => {
     const trades = tradesByPiece[profile.id] || [];
     const walletReturned = confirmedWalletReturns(trades);
-    return { ...profile, activePlayer: false, trades, earnings: walletReturned, walletReturned, currentWorth: walletReturned };
+    const currentWorth = Math.max(0, walletReturned + (Number(profile.cashOutNetAdjustment) || 0));
+    return { ...profile, activePlayer: false, trades, earnings: currentWorth, walletReturned, currentWorth };
   }), [profiles, tradesByPiece]);
 
   const retiredPieces = useMemo(() => inactivePieces.filter((piece) => !profiles.some((profile) => profile.id === piece.id && ['active', 'reserve'].includes(String(profile.status || '').toLowerCase()))).map((piece) => {
     const trades = tradesByPiece[piece.id] || [];
-    const earned = confirmedWalletReturns(trades);
+    const earned = Math.max(0, confirmedWalletReturns(trades) + (Number(piece.cashOutNetAdjustment) || 0));
     return { ...piece, activePlayer: false, status: 'inactive', currentWorth: earned, earnings: earned, trades };
   }), [inactivePieces, tradesByPiece]);
 
