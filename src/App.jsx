@@ -935,6 +935,8 @@ export default function App() {
     if (!root || !kalshiAccount?.connected) return;
     let cancelled = false;
     (async () => {
+      const releaseMonitor = await acquireDataFolderMonitor();
+      if (!releaseMonitor || cancelled) { releaseMonitor?.(); return; }
       try {
         const balance = Math.max(0, Number(kalshiAccount.balanceDollars) || 0);
         const profiles = await listSeasonProfiles(root);
@@ -967,6 +969,7 @@ export default function App() {
           setRefreshKey((value) => value + 1);
         }
       } catch (error) { console.warn('Kalshi balance reserve enforcement failed:', error); }
+      finally { releaseMonitor(); }
     })();
     return () => { cancelled = true; };
   }, [dataFolder, kalshiAccount?.connected, kalshiAccount?.balanceDollars, refreshKey]);
