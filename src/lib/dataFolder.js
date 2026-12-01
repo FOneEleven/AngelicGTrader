@@ -125,26 +125,49 @@ export function bucketForDate(date, today = new Date()) {
   return diff === 0 ? 'week1' : diff === 1 ? 'week2' : diff === 2 ? 'week3' : null;
 }
 
-// Clear app/season data while preserving the Kalshi connection and imported account history.
+// Clear only AngelicGTrader app data. Preserve the selected root folder,
+// its IndexedDB handle/permission, the meta directory, and Kalshi account files.
 export async function clearDataFolder(root) {
-  if (!root || typeof root.removeEntry !== 'function') {
-    throw new Error('This browser cannot clear the selected data folder.');
+  if (!root || typeof root.getDirectoryHandle !== 'function') {
+    throw new Error('The selected local data folder is unavailable.');
   }
+
   const preservedMetaFiles = new Set(['kalshi-connection.json', 'kalshi-history.json']);
-  const entries = [];
-  for await (const [name, handle] of root.entries()) entries.push([name, handle]);
-  for (const [name, handle] of entries) {
-    if (name === META && handle.kind === 'directory') {
-      const metaEntries = [];
-      for await (const [metaName] of handle.entries()) metaEntries.push(metaName);
-      for (const metaName of metaEntries) {
-        if (!preservedMetaFiles.has(metaName)) {
-          await handle.removeEntry(metaName, { recursive: true });
-        }
+  const clearDirectoryContents = async (directory, preserve = new Set()) => {
+    const entries = [];
+    for await (const [name, handle] of directory.entries()) {
+      if (!preserve.has(name)) entries.push([name, handle]);
+    }
+    for (const [name, handle] of entries) {
+      if (handle.kind === 'directory') {
+        await clearDirectoryContents(handle);
+        // Leave directory handles in place; no removeEntry calls are needed.
+      } else {
+        const file = await directory.getFileHandle(name);
+        const writable = await file.createWritable();
+        await writable.write('');
+        await writable.close();
       }
-    } else {
-      await root.removeEntry(name, { recursive: true });
+    }
+  };
+
+  // Clear all season folders in place, preserving their directory entries
+  // only until their contents have been emptied.
+  for await (const [name, handle] of root.entries()) {
+    if (handle.kind === 'directory' && /^season-\\d+$/.test(name)) {
+      await clearDirectoryContents(handle);
+    } else if (handle.kind === 'directory' && WEEKS.includes(name)) {
+      await clearDirectoryContents(handle);
+    } else if (handle.kind === 'file') {
+      const file = await root.getFileHandle(name);
+      const writable = await file.createWritable();
+      await writable.write('');
+      await writable.close();
     }
   }
+
+  // Clear app metadata files but retain Kalshi credentials and imported history.
+  const meta = await root.getDirectoryHandle(META, { create: true });
+  await clearDirectoryContents(meta, preservedMetaFiles);
   return true;
 }
