@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { FolderOpen, ShieldCheck, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { FolderOpen, ShieldCheck, AlertTriangle, CheckCircle2, Trash2 } from 'lucide-react';
 import {
-  isSupported, pickDataFolder, getSavedFolder, requestSavedPermission,
+  isSupported, pickDataFolder, getSavedFolder, requestSavedPermission, clearDataFolder,
 } from '../lib/dataFolder';
 import { bootstrapDataFolder, readIndex } from '../lib/dataModel';
 import KalshiConnect from './KalshiConnect';
@@ -13,6 +13,8 @@ export default function DataFolderConnect({ onFolderReady, onAccountChange }) {
   const [savedHandle, setSavedHandle] = useState(null);
   const [folderHandle, setFolderHandle] = useState(null);
   const [error, setError] = useState('');
+  const [clearing, setClearing] = useState(false);
+  const [folderVersion, setFolderVersion] = useState(0);
 
   async function activate(handle) {
     const { season } = await bootstrapDataFolder(handle);
@@ -52,6 +54,26 @@ export default function DataFolderConnect({ onFolderReady, onAccountChange }) {
       if (e.name === 'AbortError') return;
       setError(e.message || 'Could not open folder');
       setState('error');
+    }
+  }
+
+  async function handleClearData() {
+    if (!folderHandle || clearing) return;
+    const confirmed = window.confirm(
+      'Clear ALL data in the connected AngelicGTrader local data folder? This permanently deletes season pieces, trades, records, settings, cached app data, activity, and locally stored Kalshi credentials. This cannot be undone.'
+    );
+    if (!confirmed) return;
+    try {
+      setError('');
+      setClearing(true);
+      await clearDataFolder(folderHandle);
+      onAccountChange?.(null);
+      setFolderVersion((version) => version + 1);
+      await activate(folderHandle);
+    } catch (e) {
+      setError(e.message || 'Could not clear the local data folder');
+    } finally {
+      setClearing(false);
     }
   }
 
@@ -107,15 +129,22 @@ export default function DataFolderConnect({ onFolderReady, onAccountChange }) {
           <FolderOpen size={15} /> Reconnect
         </button>
       ) : (
-        <button className="secondary-btn" onClick={handlePick}>
-          <FolderOpen size={15} /> {connected ? 'Change folder' : 'Choose folder'}
-        </button>
+        <>
+          <button className="secondary-btn" onClick={handlePick} disabled={clearing}>
+            <FolderOpen size={15} /> {connected ? 'Change folder' : 'Choose folder'}
+          </button>
+          {connected && (
+            <button className="secondary-btn dfc-clear-btn" onClick={handleClearData} disabled={clearing}>
+              <Trash2 size={15} /> {clearing ? 'Clearing…' : 'Clear all data'}
+            </button>
+          )}
+        </>
       )}
     </div>
     </details>
     <details className="integration-collapse" open={kalshiExpanded}>
       <summary><span>Kalshi account</span><small>Account connection and balance</small></summary>
-      <KalshiConnect dataFolderHandle={folderHandle} onAccountChange={(account) => { onAccountChange?.(account); if (account) setKalshiExpanded(false); }} />
+      <KalshiConnect key={folderVersion} dataFolderHandle={folderHandle} onAccountChange={(account) => { onAccountChange?.(account); if (account) setKalshiExpanded(false); }} />
     </details>
   </>;
 }
