@@ -158,15 +158,31 @@ export function bucketForDate(date, today = new Date()) {
   return diff === 0 ? 'week1' : diff === 1 ? 'week2' : diff === 2 ? 'week3' : null;
 }
 
-// Clear only AngelicGTrader season/piece mechanics.
+// Delete only AngelicGTrader season/piece mechanics.
 // Scanner output, market cache, week buckets, Kalshi data, and the selected folder
 // handle/permission are deliberately outside this reset.
 export async function clearDataFolder(root) {
-  if (!root || typeof root.getDirectoryHandle !== 'function') {
+  if (!root || typeof root.removeEntry !== 'function' || typeof root.getDirectoryHandle !== 'function') {
     throw new Error('The selected local data folder is unavailable.');
   }
 
-  const mechanicMetaFiles = new Set([
+  // Collect names before deleting so the directory iterator is not mutated mid-loop.
+  const seasonFolders = [];
+  for await (const [name, handle] of root.entries()) {
+    if (handle.kind === 'directory' && /^season-[0-9]+$/.test(name)) {
+      seasonFolders.push(name);
+    }
+  }
+
+  // Remove each app-created season folder and everything inside it in one operation.
+  // recursive:true is required for non-empty directories.
+  for (const name of seasonFolders) {
+    await root.removeEntry(name, { recursive: true });
+  }
+
+  // Remove only known AngelicGTrader mechanics metadata. Keep market-cache.txt,
+  // folder-init.txt, Kalshi credentials/history, scanner datasets, and unknown files.
+  const mechanicMetaFiles = [
     'index.txt',
     'activity.txt',
     'settings.txt',
@@ -177,38 +193,12 @@ export async function clearDataFolder(root) {
     'buyout-monitor.json',
     'inactive-pieces.json',
     'dashboard-records-reset.txt',
-  ]);
-
-  const clearDirectoryContents = async (directory) => {
-    for await (const [name, handle] of directory.entries()) {
-      if (handle.kind === 'directory') {
-        await clearDirectoryContents(handle);
-      } else {
-        const file = await directory.getFileHandle(name);
-        const writable = await file.createWritable();
-        await writable.write('');
-        await writable.close();
-      }
-    }
-  };
-
-  // Season folders contain piece profiles and their committed trade mechanics.
-  // Empty files in place; retain all directory handles.
-  for await (const [name, handle] of root.entries()) {
-    if (handle.kind === 'directory' && /^season-[0-9]+$/.test(name)) {
-      await clearDirectoryContents(handle);
-    }
-  }
-
-  // Clear only known app-mechanics metadata files. Do not touch market-cache.txt,
-  // scanner datasets, Kalshi connection/history, folder-init.txt, or unknown files.
+    'season-profiles.json',
+  ];
   const meta = await root.getDirectoryHandle(META, { create: true });
   for (const name of mechanicMetaFiles) {
     try {
-      const file = await meta.getFileHandle(name);
-      const writable = await file.createWritable();
-      await writable.write('');
-      await writable.close();
+      await meta.removeEntry(name);
     } catch (error) {
       if (error?.name !== 'NotFoundError') throw error;
     }
