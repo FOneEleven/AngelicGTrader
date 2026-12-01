@@ -2024,7 +2024,7 @@ export default function App() {
       <div className="page-content">
         {active === 'Dashboard' && (
           <>
-            <DataFolderConnect onFolderReady={setDataFolder} onAccountChange={(account) => { setKalshiAccount(account); if (!account?.connected) handlePaperToggle(true); }} />
+            <DataFolderConnect onFolderReady={setDataFolder} onDataCleared={() => setRefreshKey((value) => value + 1)} onAccountChange={(account) => { setKalshiAccount(account); if (!account?.connected) handlePaperToggle(true); }} />
             <Dashboard dataFolder={dataFolder} activityFilter={activityFilter} onActivityFilter={setActivityFilter} refreshKey={refreshKey} paperMode={paperMode} onNavigate={setActive} onActivity={handleActivity} onStartWeek={handleStartWeek} onAnalyzePiece={handleAnalyzePiece} onRunSingleLineAnalysis={handleRunSingleLineAnalysis} focusRecordId={dashboardFocusRecordId} onFocusRecordHandled={() => setDashboardFocusRecordId('')} playBox={playBox} onAddToPlayBox={handleAddToPlayBox} onRemoveFromPlayBox={handleRemoveFromPlayBox} onCommitPlayBox={handleCommitPlayBox} committingPlayBox={committingPlayBox} kalshiConnected={!!kalshiAccount?.connected} />
           </>
         )}
