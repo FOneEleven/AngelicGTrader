@@ -6,7 +6,7 @@ import {
 import { bootstrapDataFolder, readIndex } from '../lib/dataModel';
 import KalshiConnect from './KalshiConnect';
 
-export default function DataFolderConnect({ onFolderReady, onAccountChange }) {
+export default function DataFolderConnect({ onFolderReady, onAccountChange, onDataCleared }) {
   const [kalshiExpanded, setKalshiExpanded] = useState(true);
   const [state, setState] = useState('loading');
   const [folderName, setFolderName] = useState('');
@@ -68,6 +68,7 @@ export default function DataFolderConnect({ onFolderReady, onAccountChange }) {
       setClearing(true);
       await pauseDataFolderMonitor();
       await clearDataFolder(folderHandle);
+      onDataCleared?.();
       onAccountChange?.(null);
       setFolderVersion((version) => version + 1);
       await activate(folderHandle);
