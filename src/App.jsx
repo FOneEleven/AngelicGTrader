@@ -504,7 +504,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
         setUpcomingMatches(upcoming);
       }
       if (!cancelled) {
-        setRecords(all.filter((item) => !['dashboard-record', 'play-box'].includes(item.source) && !isFinalScoreboardGame(item)).map((item) => {
+        const dashboardRecords = all.filter((item) => !['dashboard-record', 'play-box'].includes(item.source) && !isFinalScoreboardGame(item)).map((item) => {
           const analyzedAt = finalInterrogationTimestamp(item);
           const scoreboard = scoreboardForRecord(item);
           const scoreboardUnverified = scoreboard?.verified === false ||
@@ -512,7 +512,21 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
           const stale = item.isQualifiedCandidate === true &&
             (analyzedAt == null || Date.now() - analyzedAt >= 2 * 60 * 60 * 1000);
           return { ...item, analysisBlocked: stale, scoreboardBlocked: item.isQualifiedCandidate === true && scoreboardUnverified };
-        }));
+        });
+        setRecords(dashboardRecords);
+        // A successful single-line review promotes that ticker to the record's
+        // canonical rung. Restore the slider to that same rung after returning
+        // from AI Predictions instead of retaining the pre-review slider index.
+        setRecordRungIndex((old) => {
+          const next = { ...old };
+          for (const record of dashboardRecords) {
+            const index = Array.isArray(record.ladderLines)
+              ? record.ladderLines.findIndex((rung) => rung?.ticker === record.ticker)
+              : -1;
+            if (index >= 0) next[record.id] = index;
+          }
+          return next;
+        });
       }
     })().catch(() => { if (!cancelled) setRecords([]); });
     return () => { cancelled = true; };
