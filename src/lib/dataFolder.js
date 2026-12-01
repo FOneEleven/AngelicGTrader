@@ -8,6 +8,39 @@ const HANDLE_KEY = 'dataFolder';
 export const WEEKS = ['week1', 'week2', 'week3'];
 export const META = 'meta';
 
+// Shared gate for background jobs that read or write the selected data folder.
+// A clear operation pauses new jobs and waits for every in-flight job to exit.
+let monitorPaused = false;
+let activeMonitorJobs = 0;
+let monitorIdleWaiters = [];
+
+export async function acquireDataFolderMonitor() {
+  if (monitorPaused) return null;
+  activeMonitorJobs += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    activeMonitorJobs = Math.max(0, activeMonitorJobs - 1);
+    if (activeMonitorJobs === 0) {
+      const waiters = monitorIdleWaiters;
+      monitorIdleWaiters = [];
+      waiters.forEach((resolve) => resolve());
+    }
+  };
+}
+
+export async function pauseDataFolderMonitor() {
+  monitorPaused = true;
+  if (activeMonitorJobs > 0) {
+    await new Promise((resolve) => monitorIdleWaiters.push(resolve));
+  }
+}
+
+export function resumeDataFolderMonitor() {
+  monitorPaused = false;
+}
+
 export function isSupported() {
   return typeof window !== 'undefined'
     && typeof window.showDirectoryPicker === 'function'
