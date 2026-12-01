@@ -2225,3 +2225,8 @@ tr.row-mid td {
 .kalshi-position-links>div{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
 .kalshi-piece-match{padding:3px 5px;border-radius:5px;background:rgba(85,148,116,.12);font-size:8px}
 @media(max-width:600px){.game-day-piece-grid,.game-day-piece-carousel{grid-template-columns:1fr;padding:8px}.game-day-piece-grid>.season-piece-card,.game-day-piece-carousel>.season-piece-card{flex-direction:row;align-items:center}.game-day-piece-grid .season-piece-art,.game-day-piece-carousel .season-piece-art{align-self:center;margin-top:22px}.game-day-piece-grid .season-piece-info,.game-day-piece-carousel .season-piece-info{padding-top:22px}}
+
+
+.dfc .dfc-clear-btn{border-color:rgba(210,91,91,.45);color:#ef9999}
+.dfc .dfc-clear-btn:hover:not(:disabled){background:rgba(150,43,43,.14);border-color:rgba(230,105,105,.7);color:#ffc0c0}
+.dfc .dfc-clear-btn:disabled{opacity:.55;cursor:wait}
