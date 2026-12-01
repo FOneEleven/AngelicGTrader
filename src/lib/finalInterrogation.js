@@ -3,7 +3,7 @@ import { getCachedFinalInterrogation, setCachedFinalInterrogation } from './fina
 const BASE = import.meta.env.VITE_FINAL_INTERROGATION_URL
   || 'https://angelicgtrader-dvhgf4dhc6hahqhs.westus3-01.azurewebsites.net/api/FinalInterrogation';
 
-export async function finalInterrogateCandidate({ candidate, market, teamStats, opponentStats, baselinePrediction, pieceInstruction, season, root, allowLiveMonitor = false }) {
+export async function finalInterrogateCandidate({ candidate, market, teamStats, opponentStats, baselinePrediction, pieceInstruction, season, root, allowLiveMonitor = false, forceRefresh = false }) {
   if (!candidate || !market || !teamStats || !opponentStats) {
     throw new Error('candidate, market, teamStats, and opponentStats are required');
   }
@@ -70,7 +70,7 @@ export async function finalInterrogateCandidate({ candidate, market, teamStats, 
       audit: review.audit ? { ...review.audit, baseProbabilityYes, finalProbabilityYes: probabilityYes, yesProbabilityAdjustmentPoints: yesAdjustment, sideMotivationAdjustmentPoints: displayedAdjustment } : review.audit,
     };
   };
-  if (root) {
+  if (root && !forceRefresh) {
     const cached = await getCachedFinalInterrogation(root, cacheInput).catch(() => null);
     if (cached?.verdict && ['KEEP', 'REJECT', 'REVIEW'].includes(cached.verdict)) return { ...applyCandidatePerspective(cached), cacheHit: true };
   }
