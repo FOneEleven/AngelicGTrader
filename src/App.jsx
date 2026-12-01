@@ -422,7 +422,7 @@ function compilePredictionProbabilityStats(records = [], committedTrades = []) {
   };
 }
 
-function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, paperMode, onNavigate, onActivity, onStartWeek, onAnalyzePiece, onRunSingleLineAnalysis, focusRecordId, onFocusRecordHandled, pieceSelections = {}, playBox = [], onAddToPlayBox, onRemoveFromPlayBox, onCommitPlayBox, committingPlayBox, kalshiConnected = false }) {
+function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, paperMode, onNavigate, onActivity, onStartWeek, onAnalyzePiece, onRunSingleLineAnalysis, focusRecordId, onFocusRecordHandled, pieceSelections = {}, reviewCompletion = null, playBox = [], onAddToPlayBox, onRemoveFromPlayBox, onCommitPlayBox, committingPlayBox, kalshiConnected = false }) {
   const [records, setRecords] = useState([]);
   const [predictionProbabilityStats, setPredictionProbabilityStats] = useState({ playedYes: null, playedNo: null, playedYesCount: 0, playedNoCount: 0, totalYes: null, totalNo: null, totalYesCount: 0, totalNoCount: 0, totalCount: 0 });
   const [dashboardClock, setDashboardClock] = useState(Date.now());
@@ -660,7 +660,14 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       selectedRung?.finalInterrogation?.timestamp ||
       (isOriginalRung ? (r.finalInterrogatedAt || r.singleLineAnalyzedAt || r.finalInterrogation?.interrogatedAt || r.finalInterrogation?.completedAt || r.finalInterrogation?.timestamp) : null);
     const selectedRungInterrogatedMs = Date.parse(selectedRungInterrogatedAt || '');
-    const selectedRungIsStale = !Number.isFinite(selectedRungInterrogatedMs) || Date.now() - selectedRungInterrogatedMs > 2 * 60 * 60 * 1000;
+    const reviewCompletionFresh = reviewCompletion?.recordId === r.id &&
+      String(reviewCompletion.side || '').toUpperCase() === String(r.side || 'YES').toUpperCase() &&
+      Number.isFinite(Number(reviewCompletion.completedAt)) && Date.now() - Number(reviewCompletion.completedAt) < 2 * 60 * 60 * 1000;
+    const reviewCompletedForSelectedRung = reviewCompletionFresh && (
+      reviewCompletion.mode === 'full-ladder-update' || reviewCompletion.ticker === (selectedRung?.ticker || r.ticker)
+    );
+    const selectedRungIsStale = !reviewCompletedForSelectedRung &&
+      (!Number.isFinite(selectedRungInterrogatedMs) || Date.now() - selectedRungInterrogatedMs > 2 * 60 * 60 * 1000);
     const savedFinalProbabilityRaw = selectedRung?.finalSideProbability != null
       ? Number(selectedRung.finalSideProbability)
       : (isOriginalRung && r.finalSideProbability != null ? Number(r.finalSideProbability) : NaN);
@@ -701,7 +708,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       finalSideProbability: savedFinalProbability,
       marketProbability: selectedAsk ?? r.marketProbability,
       payoutMultiple: selectedAsk != null && selectedAsk > 0 ? 1 / selectedAsk : r.payoutMultiple,
-      analysisBlocked: selectedRung ? selectedRungIsStale : r.analysisBlocked,
+      analysisBlocked: selectedRung ? selectedRungIsStale : (reviewCompletedForSelectedRung ? false : r.analysisBlocked),
       analysisNeedsReviewForSelectedRung: !!selectedRung && !isOriginalRung && selectedRungIsStale,
       finalVerdict: isOriginalRung ? r.finalVerdict : (selectedRung?.finalVerdict || 'REVIEW'),
       finalInterrogation: isOriginalRung ? r.finalInterrogation : selectedRungFinalInterrogation,
@@ -853,6 +860,10 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
                   Math.max(0, headerLadderLines.length - 1)
                 ));
                 const headerSelectedRung = headerLadderLines[headerSelectedIndex] || null;
+                const headerUpdateCompleted = reviewCompletion?.recordId === first.id &&
+                  reviewCompletion.mode === 'full-ladder-update' &&
+                  String(reviewCompletion.side || '').toUpperCase() === String(first.side || 'YES').toUpperCase() &&
+                  Number.isFinite(Number(reviewCompletion.completedAt)) && Date.now() - Number(reviewCompletion.completedAt) < 2 * 60 * 60 * 1000;
                 const headerReviewRecord = headerSelectedRung ? {
                   ...first, ticker: headerSelectedRung.ticker, line: headerSelectedRung.line,
                   yesAsk: headerSelectedRung.yesAsk ?? first.yesAsk,
@@ -866,7 +877,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
                     </div>
                     <div className="qualified-ladder-controls">
                       <small className="qualified-ladder-elapsed" title={finalInterrogationTimestamp(first) == null ? 'No Final Interrogation timestamp saved' : new Date(finalInterrogationTimestamp(first)).toLocaleString()}>Last Final Interrogation · {formatElapsedSince(finalInterrogationTimestamp(first), dashboardClock)}</small>
-                      <button className="secondary-btn qualified-ladder-update" disabled={!first.isQualifiedCandidate || !dataFolder?.handle} onClick={() => onRunSingleLineAnalysis?.(sourcePiece || seasonProfiles.find((piece) => piece.id === first.seasonPieceId) || seasonProfiles.find((piece) => piece.activePlayer !== false) || null, headerReviewRecord, { fullLadder: true })}><RefreshCw size={13}/> Update</button>
+                      <button className="secondary-btn qualified-ladder-update" disabled={!first.isQualifiedCandidate || !dataFolder?.handle} title={headerUpdateCompleted ? 'Full ladder model analysis and Final Interrogation completed' : 'Reanalyze every rung and rerun Final Interrogation'} onClick={() => onRunSingleLineAnalysis?.(sourcePiece || seasonProfiles.find((piece) => piece.id === first.seasonPieceId) || seasonProfiles.find((piece) => piece.activePlayer !== false) || null, headerReviewRecord, { fullLadder: true })}><RefreshCw size={13}/> {headerUpdateCompleted ? 'Updated' : 'Update'}</button>
                       <span className={`dashboard-event-status ${dashboardEventStatusClass(first)}`}>{dashboardEventStatus(first, dashboardClock)}</span><span className="status-pill">Qualified review ladder</span>
                     </div>
                   </div>
@@ -956,6 +967,7 @@ export default function App() {
   const [scanRequest, setScanRequest] = useState(null);
   const [dashboardFocusRecordId, setDashboardFocusRecordId] = useState('');
   const [dashboardPieceSelections, setDashboardPieceSelections] = useState({});
+  const [dashboardReviewCompletion, setDashboardReviewCompletion] = useState(null);
   const [playBox, setPlayBox] = useState([]);
   const [committingPlayBox, setCommittingPlayBox] = useState(false);
   const [autoPlayLock, setAutoPlayLock] = useState(false);
@@ -1880,6 +1892,15 @@ export default function App() {
         }
       } catch (error) { console.warn('Auto-play attempt state could not be saved:', error); }
     }
+    if (result.reason === 'single-line-analysis-complete' && ['single-line', 'full-ladder-update'].includes(scanRequest?.mode)) {
+      setDashboardReviewCompletion({
+        recordId: scanRequest.targetRecordId,
+        ticker: scanRequest.targetTicker,
+        side: String(scanRequest.targetSide || 'YES').toUpperCase(),
+        mode: scanRequest.mode,
+        completedAt: Date.now(),
+      });
+    }
     setAutoPlayLock(false); setScanRequest(null);
     const postAction = result.postAction || scanRequest?.postAction || { type: 'default' };
     // Post-actions are explicit, request-scoped events. Their cache carries the
@@ -1973,6 +1994,7 @@ export default function App() {
     // Dashboard unmounts while the review runs. Preserve the selected piece at
     // App level so the returning Dashboard can immediately stage the reviewed rung.
     setDashboardPieceSelections((old) => ({ ...old, [record.id]: resolvedProfile.id }));
+    setDashboardReviewCompletion((old) => old?.recordId === record.id ? null : old);
     const requestMode = fullLadder ? 'full-ladder-update' : 'single-line';
     const requestId = requestMode + '-' + resolvedProfile.id + '-' + record.id + '-' + record.ticker + '-' + Date.now();
     setScanRequest({ profileId: resolvedProfile.id, requestId, mode: requestMode, targetRecordId: record.id, targetTicker: record.ticker, targetSide: record.side, postAction: { type: 'return-to-dashboard', cache: { targetRecordId: record.id, refreshDashboard: true } } });
@@ -2070,7 +2092,7 @@ export default function App() {
         {active === 'Dashboard' && (
           <>
             <DataFolderConnect onFolderReady={setDataFolder} onDataCleared={() => setRefreshKey((value) => value + 1)} onAccountChange={(account) => { setKalshiAccount(account); if (!account?.connected) handlePaperToggle(true); }} />
-            <Dashboard dataFolder={dataFolder} pieceSelections={dashboardPieceSelections} activityFilter={activityFilter} onActivityFilter={setActivityFilter} refreshKey={refreshKey} paperMode={paperMode} onNavigate={setActive} onActivity={handleActivity} onStartWeek={handleStartWeek} onAnalyzePiece={handleAnalyzePiece} onRunSingleLineAnalysis={handleRunSingleLineAnalysis} focusRecordId={dashboardFocusRecordId} onFocusRecordHandled={() => setDashboardFocusRecordId('')} playBox={playBox} onAddToPlayBox={handleAddToPlayBox} onRemoveFromPlayBox={handleRemoveFromPlayBox} onCommitPlayBox={handleCommitPlayBox} committingPlayBox={committingPlayBox} kalshiConnected={!!kalshiAccount?.connected} />
+            <Dashboard dataFolder={dataFolder} pieceSelections={dashboardPieceSelections} reviewCompletion={dashboardReviewCompletion} activityFilter={activityFilter} onActivityFilter={setActivityFilter} refreshKey={refreshKey} paperMode={paperMode} onNavigate={setActive} onActivity={handleActivity} onStartWeek={handleStartWeek} onAnalyzePiece={handleAnalyzePiece} onRunSingleLineAnalysis={handleRunSingleLineAnalysis} focusRecordId={dashboardFocusRecordId} onFocusRecordHandled={() => setDashboardFocusRecordId('')} playBox={playBox} onAddToPlayBox={handleAddToPlayBox} onRemoveFromPlayBox={handleRemoveFromPlayBox} onCommitPlayBox={handleCommitPlayBox} committingPlayBox={committingPlayBox} kalshiConnected={!!kalshiAccount?.connected} />
           </>
         )}
         {active === 'Live Market Scanner' && (
