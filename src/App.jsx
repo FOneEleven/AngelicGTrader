@@ -660,13 +660,16 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       selectedRung?.finalInterrogation?.timestamp ||
       (isOriginalRung ? (r.finalInterrogatedAt || r.singleLineAnalyzedAt || r.finalInterrogation?.interrogatedAt || r.finalInterrogation?.completedAt || r.finalInterrogation?.timestamp) : null);
     const selectedRungInterrogatedMs = Date.parse(selectedRungInterrogatedAt || '');
+    const persistedPlacementReviewAt = selectedRung?.placementReviewClearedAt || (isOriginalRung ? r.placementReviewClearedAt : null);
+    const persistedPlacementReviewMs = Date.parse(persistedPlacementReviewAt || '');
+    const persistedPlacementReviewFresh = Number.isFinite(persistedPlacementReviewMs) && Date.now() - persistedPlacementReviewMs < 2 * 60 * 60 * 1000;
     const reviewCompletionFresh = reviewCompletion?.recordId === r.id &&
       String(reviewCompletion.side || '').toUpperCase() === String(r.side || 'YES').toUpperCase() &&
       Number.isFinite(Number(reviewCompletion.completedAt)) && Date.now() - Number(reviewCompletion.completedAt) < 2 * 60 * 60 * 1000;
     const reviewCompletedForSelectedRung = reviewCompletionFresh && (
       reviewCompletion.mode === 'full-ladder-update' || reviewCompletion.ticker === (selectedRung?.ticker || r.ticker)
     );
-    const selectedRungIsStale = !reviewCompletedForSelectedRung &&
+    const selectedRungIsStale = !reviewCompletedForSelectedRung && !persistedPlacementReviewFresh &&
       (!Number.isFinite(selectedRungInterrogatedMs) || Date.now() - selectedRungInterrogatedMs > 2 * 60 * 60 * 1000);
     const savedFinalProbabilityRaw = selectedRung?.finalSideProbability != null
       ? Number(selectedRung.finalSideProbability)
@@ -742,7 +745,8 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
     // labels do not independently prevent staging a bet. Placement safeguards
     // below still block duplicate commitments and invalid/ineligible orders.
     const needsSingleLineReview = !!displayRecord.isQualifiedCandidate && (displayRecord.analysisNeedsReviewForSelectedRung || displayRecord.analysisBlocked);
-    const canReviewSelection = !!selectedPiece && !committed && !alreadyCommittedInMode && !queuedForPiece && !!dataFolder?.handle;
+    const reviewProfile = selectedPiece || seasonProfiles.find((p) => p.id === r.seasonPieceId) || seasonProfiles.find((p) => p.activePlayer !== false) || null;
+    const canReviewSelection = !!reviewProfile && !!dataFolder?.handle;
     const canQueueSelection = !!selectedPiece && !committed && !alreadyCommittedInMode && !queuedForPiece && !!displayRecord.ticker && price > 0 && price < 100 && (selectedPiece.paperMode === true || kalshiConnected);
     return <tr key={r.id}>
       <td>{r.isQualifiedCandidate ? <>{displayRecord.line ?? '—'}{ladderLines.length > 0 && <div className="record-ladder-slider" style={{display:'flex',alignItems:'center',gap:6,marginTop:5}}><input type="range" min="0" max={Math.max(0,ladderLines.length - 1)} step="1" value={selectedIndex} onChange={(event) => setRecordRungIndex((old) => ({ ...old, [r.id]: Number(event.target.value) }))} aria-label={'Select ladder rung for ' + (r.matchup || r.team || r.ticker)}/><small>{displayRecord.side} · {displayRecord.line}</small></div>}{r.buyoutArrow && <small className={`buyout-trend ${r.buyoutArrow === '↑' ? 'up' : r.buyoutArrow === '↓' ? 'down' : ''}`}>{r.buyoutArrow} {Number(r.buyoutChangePoints || 0).toFixed(1)} pts</small>}{r.buyoutSignal && <strong className={`buyout-flag ${r.buyoutSignal}`}>! {String(r.buyoutSignal).toUpperCase()} · {r.slowPaceExplanation || 'Pacing review pending'}</strong>}</> : new Date(r.timestamp).toLocaleString()}</td>
@@ -792,7 +796,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
           <option value="">Select piece</option>
           {eligiblePieces.map((p) => <option key={p.id} value={p.id}>{p.name + ' · ' + (p.paperMode ? 'Paper' : 'Live') + ' · ' + String.fromCharCode(36) + Number(p.originalAllocation ?? p.initialBalance ?? p.balance ?? p.quotaValue).toFixed(2)}</option>)}
         </select>
-        <button className="secondary-btn" disabled={placingRecordId === r.id || (needsSingleLineReview ? !canReviewSelection : !canQueueSelection)} onClick={() => needsSingleLineReview ? onRunSingleLineAnalysis?.(selectedPiece || seasonProfiles.find((p) => p.id === r.seasonPieceId) || seasonProfiles.find((p) => p.activePlayer !== false) || null, { ...displayRecord, ...(selectedRung ? { ticker: selectedRung.ticker, line: selectedRung.line, yesAsk: selectedRung.yesAsk ?? displayRecord.yesAsk, noAsk: selectedRung.noAsk ?? displayRecord.noAsk } : {}), side: displayRecord.side || r.side || 'YES' }) : placeDashboardRecord(displayRecord)}>{placingRecordId === r.id ? 'Adding…' : queuedForPiece ? 'In Play Box' : alreadyCommittedInMode ? 'Already placed' : committed ? 'Piece committed' : needsSingleLineReview ? 'Review' : selectedPiece ? 'Add to Play Box' : 'Select piece'}</button>
+        <button className="secondary-btn" disabled={placingRecordId === r.id || (needsSingleLineReview ? !canReviewSelection : !canQueueSelection)} onClick={() => needsSingleLineReview ? onRunSingleLineAnalysis?.(reviewProfile, { ...displayRecord, ...(selectedRung ? { ticker: selectedRung.ticker, line: selectedRung.line, yesAsk: selectedRung.yesAsk ?? displayRecord.yesAsk, noAsk: selectedRung.noAsk ?? displayRecord.noAsk } : {}), side: displayRecord.side || r.side || 'YES' }) : placeDashboardRecord(displayRecord)}>{placingRecordId === r.id ? 'Adding…' : queuedForPiece ? 'In Play Box' : alreadyCommittedInMode ? 'Already placed' : committed ? 'Piece committed' : needsSingleLineReview ? 'Review' : selectedPiece ? 'Add to Play Box' : 'Select piece'}</button>
         {displayRecord.isQualifiedCandidate && (needsSingleLineReview || displayRecord.scoreboardBlocked || String(displayRecord.finalVerdict || '').toUpperCase() !== 'KEEP') && <small className="record-action-message">{needsSingleLineReview ? 'Run Review to refresh this rung. When it returns, this action switches to Add to Play Box; the verdict itself does not lock placement.' : displayRecord.scoreboardBlocked ? 'The live scoreboard is unverified. This review status is advisory, not a placement lock.' : 'Final Interrogation did not return KEEP. This verdict is advisory, not a placement lock.'}</small>}
         {recordActionMessage[r.id] && <small className="record-action-message">{recordActionMessage[r.id]}</small>}
         {committed && <small className="record-action-message">Piece already committed this week.</small>}
