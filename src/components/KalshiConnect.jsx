@@ -257,8 +257,6 @@ export default function KalshiConnect({ dataFolderHandle, onAccountChange }) {
 
   </section>;
 }
- + cashOutSync.pnl.toFixed(2) + '.' : '') +
-        (result.truncated ? ' Pagination cap reached; additional older records need a separate backfill.' : ''));
       return fresh.length;
     })();
     historySyncRef.current.set(accountId, task);
