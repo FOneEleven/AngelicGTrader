@@ -673,7 +673,7 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
           if (!stats?.team || !stats?.opponent) throw new Error('Current team and opponent statistics are not available for this matchup.');
           const side = targetSide;
           // Review analyzes only the selected rung. Update reanalyzes the full ladder.
-          // Final Interrogation remains scoped to the selected ticker below.
+          // Final Interrogation is scoped to the selected ticker for Review, and every rung for Update.
           const freshMarkets = await fetchSportsMarkets();
           const ladderSource = livePrediction?.lines?.length
             ? livePrediction.lines
@@ -889,13 +889,13 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
             audit: review?.audit || null,
           };
           updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: (fullLadderUpdate ? 'FULL LADDER FINAL INTERROGATIONS · ' : 'FINAL INTERROGATION · ') + JSON.stringify({ ...diagnostic, ladderResults: fullLadderUpdate ? [...reviewedByTicker.entries()].map(([ticker, result]) => ({ ticker, verdict: result.verdict, interrogatedAt: result.interrogatedAt, probability: result.finalProbabilityEvaluated ? result.finalSideProbability : null })) : undefined }) }]);
-          onActivity?.('SINGLE_LINE_ANALYSIS', record.ticker + ' ' + side + ' final-interrogated · verdict=' + verdict);
+          onActivity?.(fullLadderUpdate ? 'FULL_LADDER_UPDATE' : 'SINGLE_LINE_ANALYSIS', (fullLadderUpdate ? 'Full ladder updated · ' : 'Selected line reviewed · ') + targetTicker + ' ' + side + ' · verdict=' + verdict);
           setProgress((fullLadderUpdate ? 'Full ladder update' : 'Single-line review') + ' complete · ' + (fullLadderUpdate ? reviewedLadderLines.length + ' ladder lines model-analyzed and final-interrogated' : '1 selected line model-analyzed and final-interrogated') + '.');
           setBatchStatus({ phase: 'complete', message: (fullLadderUpdate ? 'Full ladder model analysis and Final Interrogation' : 'Selected-line model analysis and Final Interrogation') + ' saved.', batch: 1, total: 1, ladders: 1, lines: marketsToAnalyze.length });
           finishScan({ profileId: seasonProfile.id, selected: false, targetRecordId: record.id, postAction: scanRequest.postAction || { type: 'default' }, reason: 'single-line-analysis-complete' });
         } catch (error) {
-          const failureMessage = error.message || 'Single-line final interrogation failed';
-          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FINAL INTERROGATION FAILED · mode=single-line · ticker=' + (record?.ticker || scanRequest.targetTicker || 'unknown') + ' · side=' + (record?.side || scanRequest.targetSide || 'unknown') + ' · error=' + failureMessage }]);
+          const failureMessage = error.message || (fullLadderUpdate ? 'Full ladder update failed' : 'Single-line final interrogation failed');
+          updateDebugEntries((old) => [...old, { time: new Date().toLocaleTimeString(), message: 'FINAL INTERROGATION FAILED · mode=' + (fullLadderUpdate ? 'full-ladder-update' : 'single-line') + ' · ticker=' + (record?.ticker || scanRequest.targetTicker || 'unknown') + ' · side=' + (record?.side || scanRequest.targetSide || 'unknown') + ' · error=' + failureMessage }]);
           setError(failureMessage);
           setBatchStatus({ phase: 'error', message: failureMessage, batch: 0, total: 0, ladders: 0, lines: 0 });
           finishScan({ profileId: seasonProfile.id, selected: false, targetRecordId: scanRequest.targetRecordId, postAction: scanRequest.postAction || { type: 'default' }, reason: 'single-line-analysis-failed' });
