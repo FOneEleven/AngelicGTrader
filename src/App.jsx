@@ -656,7 +656,9 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
         ? Number(selectedRung.sideProbability) : null;
     const selectedRungFinalInterrogation = selectedRung?.finalInterrogation || (isOriginalRung ? r.finalInterrogation : null);
     const selectedRungInterrogatedAt = selectedRung?.finalInterrogatedAt || selectedRung?.singleLineAnalyzedAt ||
-      (isOriginalRung ? (r.finalInterrogatedAt || r.singleLineAnalyzedAt) : null);
+      selectedRung?.finalInterrogation?.interrogatedAt || selectedRung?.finalInterrogation?.completedAt ||
+      selectedRung?.finalInterrogation?.timestamp ||
+      (isOriginalRung ? (r.finalInterrogatedAt || r.singleLineAnalyzedAt || r.finalInterrogation?.interrogatedAt || r.finalInterrogation?.completedAt || r.finalInterrogation?.timestamp) : null);
     const selectedRungInterrogatedMs = Date.parse(selectedRungInterrogatedAt || '');
     const selectedRungIsStale = !Number.isFinite(selectedRungInterrogatedMs) || Date.now() - selectedRungInterrogatedMs > 2 * 60 * 60 * 1000;
     const savedFinalProbabilityRaw = selectedRung?.finalSideProbability != null
