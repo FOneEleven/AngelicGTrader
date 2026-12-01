@@ -158,23 +158,31 @@ export function bucketForDate(date, today = new Date()) {
   return diff === 0 ? 'week1' : diff === 1 ? 'week2' : diff === 2 ? 'week3' : null;
 }
 
-// Clear only AngelicGTrader app data. Preserve the selected root folder,
-// its IndexedDB handle/permission, the meta directory, and Kalshi account files.
+// Clear only AngelicGTrader season/piece mechanics.
+// Scanner output, market cache, week buckets, Kalshi data, and the selected folder
+// handle/permission are deliberately outside this reset.
 export async function clearDataFolder(root) {
   if (!root || typeof root.getDirectoryHandle !== 'function') {
     throw new Error('The selected local data folder is unavailable.');
   }
 
-  const preservedMetaFiles = new Set(['kalshi-connection.json', 'kalshi-history.json']);
-  const clearDirectoryContents = async (directory, preserve = new Set()) => {
-    const entries = [];
+  const mechanicMetaFiles = new Set([
+    'index.txt',
+    'activity.txt',
+    'settings.txt',
+    'ai-prediction-selections.txt',
+    'play-box.json',
+    'records.txt',
+    'notifications.json',
+    'buyout-monitor.json',
+    'inactive-pieces.json',
+    'dashboard-records-reset.txt',
+  ]);
+
+  const clearDirectoryContents = async (directory) => {
     for await (const [name, handle] of directory.entries()) {
-      if (!preserve.has(name)) entries.push([name, handle]);
-    }
-    for (const [name, handle] of entries) {
       if (handle.kind === 'directory') {
         await clearDirectoryContents(handle);
-        // Leave directory handles in place; no removeEntry calls are needed.
       } else {
         const file = await directory.getFileHandle(name);
         const writable = await file.createWritable();
@@ -184,23 +192,26 @@ export async function clearDataFolder(root) {
     }
   };
 
-  // Clear all season folders in place, preserving their directory entries
-  // only until their contents have been emptied.
+  // Season folders contain piece profiles and their committed trade mechanics.
+  // Empty files in place; retain all directory handles.
   for await (const [name, handle] of root.entries()) {
-    if (handle.kind === 'directory' && /^season-\d+$/.test(name)) {
+    if (handle.kind === 'directory' && /^season-\\d+$/.test(name)) {
       await clearDirectoryContents(handle);
-    } else if (handle.kind === 'directory' && WEEKS.includes(name)) {
-      await clearDirectoryContents(handle);
-    } else if (handle.kind === 'file') {
-      const file = await root.getFileHandle(name);
-      const writable = await file.createWritable();
-      await writable.write('');
-      await writable.close();
     }
   }
 
-  // Clear app metadata files but retain Kalshi credentials and imported history.
+  // Clear only known app-mechanics metadata files. Do not touch market-cache.txt,
+  // scanner datasets, Kalshi connection/history, folder-init.txt, or unknown files.
   const meta = await root.getDirectoryHandle(META, { create: true });
-  await clearDirectoryContents(meta, preservedMetaFiles);
+  for (const name of mechanicMetaFiles) {
+    try {
+      const file = await meta.getFileHandle(name);
+      const writable = await file.createWritable();
+      await writable.write('');
+      await writable.close();
+    } catch (error) {
+      if (error?.name !== 'NotFoundError') throw error;
+    }
+  }
   return true;
 }
