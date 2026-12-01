@@ -202,18 +202,23 @@ function timestampMilliseconds(value) {
 }
 
 function finalInterrogationTimestamp(record = {}) {
+  // A ladder can contain newer per-rung interrogations than its parent record.
+  // Show the actual newest completed interrogation, not whichever legacy
+  // parent timestamp happens to be populated first.
   const candidates = [
     record.finalInterrogatedAt, record.singleLineAnalyzedAt,
     record.finalInterrogation?.interrogatedAt, record.finalInterrogation?.completedAt,
     record.finalInterrogation?.timestamp, record.finalInterrogation?.audit?.timestamp,
     record.finalReview?.interrogatedAt, record.finalReview?.completedAt,
     (record.finalInterrogation || record.finalVerdict) ? record.timestamp : null,
+    ...(Array.isArray(record.ladderLines) ? record.ladderLines.flatMap((rung) => [
+      rung?.finalInterrogatedAt, rung?.singleLineAnalyzedAt,
+      rung?.finalInterrogation?.interrogatedAt, rung?.finalInterrogation?.completedAt,
+      rung?.finalInterrogation?.timestamp, rung?.finalInterrogation?.audit?.timestamp,
+    ]) : []),
   ];
-  for (const candidate of candidates) {
-    const timestamp = timestampMilliseconds(candidate);
-    if (Number.isFinite(timestamp)) return timestamp;
-  }
-  return null;
+  const timestamps = candidates.map(timestampMilliseconds).filter(Number.isFinite);
+  return timestamps.length ? Math.max(...timestamps) : null;
 }
 
 function verdictReasonForRecord(record = {}) {
