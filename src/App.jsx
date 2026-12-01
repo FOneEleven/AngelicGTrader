@@ -699,7 +699,7 @@ function Dashboard({ dataFolder, activityFilter, onActivityFilter, refreshKey, p
       finalSideProbability: savedFinalProbability,
       marketProbability: selectedAsk ?? r.marketProbability,
       payoutMultiple: selectedAsk != null && selectedAsk > 0 ? 1 / selectedAsk : r.payoutMultiple,
-      analysisBlocked: isOriginalRung ? r.analysisBlocked : selectedRungIsStale,
+      analysisBlocked: selectedRung ? selectedRungIsStale : r.analysisBlocked,
       analysisNeedsReviewForSelectedRung: !!selectedRung && !isOriginalRung && selectedRungIsStale,
       finalVerdict: isOriginalRung ? r.finalVerdict : (selectedRung?.finalVerdict || 'REVIEW'),
       finalInterrogation: isOriginalRung ? r.finalInterrogation : selectedRungFinalInterrogation,
