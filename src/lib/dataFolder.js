@@ -125,16 +125,26 @@ export function bucketForDate(date, today = new Date()) {
   return diff === 0 ? 'week1' : diff === 1 ? 'week2' : diff === 2 ? 'week3' : null;
 }
 
-// Permanently remove every file and subfolder inside the selected local data folder.
-// The folder itself and its saved browser permission remain available for a fresh bootstrap.
+// Clear app/season data while preserving the Kalshi connection and imported account history.
 export async function clearDataFolder(root) {
   if (!root || typeof root.removeEntry !== 'function') {
     throw new Error('This browser cannot clear the selected data folder.');
   }
+  const preservedMetaFiles = new Set(['kalshi-connection.json', 'kalshi-history.json']);
   const entries = [];
-  for await (const [name] of root.entries()) entries.push(name);
-  for (const name of entries) {
-    await root.removeEntry(name, { recursive: true });
+  for await (const [name, handle] of root.entries()) entries.push([name, handle]);
+  for (const [name, handle] of entries) {
+    if (name === META && handle.kind === 'directory') {
+      const metaEntries = [];
+      for await (const [metaName] of handle.entries()) metaEntries.push(metaName);
+      for (const metaName of metaEntries) {
+        if (!preservedMetaFiles.has(metaName)) {
+          await handle.removeEntry(metaName, { recursive: true });
+        }
+      }
+    } else {
+      await root.removeEntry(name, { recursive: true });
+    }
   }
   return true;
 }
