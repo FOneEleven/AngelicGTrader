@@ -154,7 +154,7 @@ export async function clearDataFolder(root) {
   // Clear all season folders in place, preserving their directory entries
   // only until their contents have been emptied.
   for await (const [name, handle] of root.entries()) {
-    if (handle.kind === 'directory' && /^season-\\d+$/.test(name)) {
+    if (handle.kind === 'directory' && /^season-\d+$/.test(name)) {
       await clearDirectoryContents(handle);
     } else if (handle.kind === 'directory' && WEEKS.includes(name)) {
       await clearDirectoryContents(handle);
