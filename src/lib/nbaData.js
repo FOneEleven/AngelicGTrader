@@ -18,8 +18,8 @@ export function nbaDateKey(date) {
 }
 
 export async function fetchNbaScoreboard(startDate = new Date(), days = 8) {
-  const start = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
-  const end = new Date(start.getTime() + (Math.max(1, Math.min(31, days)) - 1) * 86400000);
+  const start = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() - 1);
+  const end = new Date(start.getTime() + Math.max(1, Math.min(31, days)) * 86400000);
   return request('scoreboard', { dates: nbaDateKey(start) + '-' + nbaDateKey(end), limit: 1000 });
 }
 
