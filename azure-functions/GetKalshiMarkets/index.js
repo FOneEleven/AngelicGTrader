@@ -24,6 +24,7 @@ async function fetchDiscoveryMarkets() {
       league: definition.league,
       seriesTicker: definition.ticker,
       seriesTitle: definition.title,
+      ladder: definition.ladder,
       markets: markets.filter((market) => ['open', 'active'].includes(String(market.status || '').toLowerCase())),
     };
   }));
