@@ -105,6 +105,8 @@ const PRIORITY_SERIES = [
   'KXNFLTEAMTOTAL',
   'KXMLBTEAMTOTAL',
   'KXNBATEAMTOTAL',
+  'KXNBAPTS',
+  'KXNBA3PT',
   'KXNCAMBT',
   'KXNFLGAME',
   'KXNBAGAME',
@@ -150,7 +152,7 @@ async function fetchSeries(seriesTicker) {
 }
 
 function leagueOf(ticker = '') {
-  const m = ticker.match(/^KX([A-Z0-9]+?)(?:TEAMTOTAL|GAME)-/);
+  const m = ticker.match(/^KX(NBA)(?:PTS|3PT)-/) || ticker.match(/^KX([A-Z0-9]+?)(?:TEAMTOTAL|GAME)-/);
   return m ? m[1] : 'OTHER';
 }
 
@@ -186,7 +188,9 @@ function normalizeMarket(m) {
     lastPrice: num(m.last_price_dollars ?? m.last_price),
     floorStrike: m.floor_strike ?? null,
     league: leagueOf(m.ticker || ''),
-    marketType: /^KX[A-Z0-9]+GAME-/.test(String(m.ticker || '')) ? 'moneyline' : 'team-total',
+    marketType: /^KX[A-Z0-9]+GAME-/.test(String(m.ticker || '')) ? 'moneyline'
+      : /^KXNBA(?:PTS|3PT)-/.test(String(m.ticker || '')) ? (/^KXNBA3PT-/.test(String(m.ticker || '')) ? 'player-threes' : 'player-points')
+      : 'team-total',
   };
 }
 
@@ -668,7 +672,7 @@ async function getKalshiMarketsHandler(context, req) {
       const market = normalizeMarket(m);
       const priority = {
         KXNFLTEAMTOTAL: 0, KXMLBTEAMTOTAL: 1, KXNBATEAMTOTAL: 2, KXNCAMBT: 3,
-        KXNFLGAME: 4, KXNBAGAME: 5, KXMLBGAME: 6,
+        KXNFLGAME: 4, KXNBAGAME: 5, KXMLBGAME: 6, KXNBAPTS: 7, KXNBA3PT: 8,
       };
       market.priority = priority[_series] ?? 99;
       return market;
