@@ -150,13 +150,14 @@ export default function NBAContestWorkspace({ markets = [] }) {
       if (!ladder.markets.some((row) => row.ticker === market.ticker)) ladder.markets.push(market);
       ladder.athleteId = ladder.athleteId || market.athleteId;
     });
-    return [...grouped.values()].map((ladder) => ({ ...ladder, markets: ladder.markets.sort((a,b) => (a.line ?? 0) - (b.line ?? 0)) }))
-      .sort((a,b) => a.type.localeCompare(b.type) || a.player.localeCompare(b.player)).slice(0, 6);
+    const sorted = [...grouped.values()].map((ladder) => ({ ...ladder, markets: ladder.markets.sort((a,b) => (a.line ?? 0) - (b.line ?? 0)) }))
+      .sort((a,b) => a.player.localeCompare(b.player));
+    return [...sorted.filter((ladder) => ladder.type === 'points').slice(0, 3), ...sorted.filter((ladder) => ladder.type === 'threes').slice(0, 3)];
   }, [eventMarkets]);
   const activeLadder = playerLadders[selectedLadder] || null;
 
   useEffect(() => {
-    if (!playerLadders.length) return undefined;
+    if (!['points', 'threes'].includes(contest) || !playerLadders.length) return undefined;
     let cancelled = false;
     const loadAll = async () => {
       const pending = playerLadders.filter((ladder) => !gamelogs[ladder.key] && !gamelogLoading[ladder.key]);
@@ -200,7 +201,7 @@ export default function NBAContestWorkspace({ markets = [] }) {
     };
     loadAll();
     return () => { cancelled = true; };
-  }, [selectedGameId, playerLadders.map((ladder) => ladder.key).join('|')]);
+  }, [contest, selectedGameId, playerLadders.map((ladder) => ladder.key).join('|')]);
 
   const contestMarkets = useMemo(() => {
     const prefixes = { winner: /^KXNBAGAME-/, team: /^KXNBATEAMTOTAL-/, points: /^KXNBAPTS-/, threes: /^KXNBA3PT-/ };
