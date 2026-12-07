@@ -5,6 +5,31 @@ const { app } = require('@azure/functions');
 
 const KALSHI_BASE = 'https://api.elections.kalshi.com/trade-api/v2';
 
+
+const DISCOVERY_SERIES = [
+  { type: 'team-v-team', league: 'NFL', ticker: 'KXNFLGAME', title: 'NFL Team vs Team', ladder: false },
+  { type: 'team-v-team', league: 'NBA', ticker: 'KXNBAGAME', title: 'NBA Team vs Team', ladder: false },
+  { type: 'team-total', league: 'NFL', ticker: 'KXNFLTEAMTOTAL', title: 'NFL Team Total Points', ladder: true },
+  { type: 'team-total', league: 'NBA', ticker: 'KXNBATEAMTOTAL', title: 'NBA Team Total Points', ladder: true },
+  { type: 'player-points', league: 'NBA', ticker: 'KXNBAPTS', title: 'NBA Individual Over Points', ladder: true },
+  { type: 'player-threes', league: 'NBA', ticker: 'KXNBA3PT', title: 'NBA Individual 3-Pointers Made', ladder: true },
+];
+
+async function fetchDiscoveryMarkets() {
+  const discovered = await Promise.all(DISCOVERY_SERIES.map(async (definition) => {
+    const markets = await fetchSeries(definition.ticker);
+    return {
+      type: definition.type,
+      typeLabel: definition.title,
+      league: definition.league,
+      seriesTicker: definition.ticker,
+      seriesTitle: definition.title,
+      markets: markets.filter((market) => ['open', 'active'].includes(String(market.status || '').toLowerCase())),
+    };
+  }));
+  return discovered;
+}
+
 const PRIORITY_SERIES = [
   'KXNFLTEAMTOTAL',
   'KXMLBTEAMTOTAL',
@@ -278,6 +303,15 @@ async function getKalshiMarketsHandler(context, req) {
 
   try {
     const requestUrl = new URL(req.url || 'https://localhost/api/GetKalshiMarkets');
+    if (requestUrl.searchParams.get('action') === 'discovery') {
+      const discovered = await fetchDiscoveryMarkets();
+      context.res = {
+        status: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({ discovered, fetchedAt: new Date().toISOString() }),
+      };
+      return;
+    }
     if (requestUrl.searchParams.get('action') === 'score-resolve') {
       let games = [];
       try { games = JSON.parse(requestUrl.searchParams.get('games') || '[]'); } catch {}
