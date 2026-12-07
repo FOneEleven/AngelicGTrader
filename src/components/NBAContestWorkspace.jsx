@@ -59,7 +59,12 @@ function extractGamelogRows(payload) {
   const threesIndex = statIndex(/three.?point.*made|3pt|3pm/i);
   for (const event of eventValues) {
     const stats = event.stats || event.statistics || [];
-    const valueAt = (index) => index >= 0 ? Number(Array.isArray(stats) ? stats[index] : stats?.[names[index]]) : NaN;
+    const valueAt = (index) => {
+      if (index < 0) return NaN;
+      const raw = Array.isArray(stats) ? stats[index] : stats?.[names[index]];
+      const match = String(raw ?? '').match(/^-?\\d+(?:\\.\\d+)?/);
+      return match ? Number(match[0]) : NaN;
+    };
     const points = Number(event.points ?? event.PTS ?? event.pts ?? valueAt(pointsIndex));
     const threes = Number(event.threePointFieldGoalsMade ?? event.threePointersMade ?? event['3PM'] ?? valueAt(threesIndex));
     const date = event.date || event.gameDate || event.eventDate || event.competition?.date || '';
