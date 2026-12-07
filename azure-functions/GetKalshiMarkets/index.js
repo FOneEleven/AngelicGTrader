@@ -374,16 +374,94 @@ async function getEspnDataHandler(requestUrl, corsHeaders, context) {
     if (!/^\d{8}(?:-\d{8})?$/.test(dates)) {
       return { status: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Supply dates as YYYYMMDD or YYYYMMDD-YYYYMMDD.' }) };
     }
-    endpoint.searchParams.set('dates', dates);
-    const limit = Number(requestUrl.searchParams.get('limit') || 500);
-    endpoint.searchParams.set('limit', String(Math.max(1, Math.min(1000, Number.isFinite(limit) ? limit : 500))));
-  } else {
-    const event = String(requestUrl.searchParams.get('event') || '').trim();
-    if (!/^\d{1,20}$/.test(event)) {
-      return { status: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Supply a valid ESPN event ID.' }) };
+
+    const dateParts = dates.split('-');
+    const parseDate = (value) => {
+      const year = Number(value.slice(0, 4));
+      const month = Number(value.slice(4, 6));
+      const day = Number(value.slice(6, 8));
+      const date = new Date(Date.UTC(year, month - 1, day));
+      if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+      return date;
+    };
+    const firstDate = parseDate(dateParts[0]);
+    const lastDate = parseDate(dateParts[1] || dateParts[0]);
+    if (!firstDate || !lastDate || lastDate < firstDate) {
+      return { status: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Invalid ESPN date range. Use real dates in YYYYMMDD-YYYYMMDD order.' }) };
     }
-    endpoint.searchParams.set('event', event);
+
+    const dayCount = Math.floor((lastDate.getTime() - firstDate.getTime()) / 86400000) + 1;
+    if (dayCount > 31) {
+      return { status: 400, headers: corsHeaders, body: JSON.stringify({ error: 'ESPN scoreboard ranges are limited to 31 days per request.' }) };
+    }
+
+    const requestedLimit = Number(requestUrl.searchParams.get('limit') || 500);
+    const limit = Math.max(1, Math.min(1000, Number.isFinite(requestedLimit) ? requestedLimit : 500));
+    const dateList = Array.from({ length: dayCount }, (_, index) => {
+      const date = new Date(firstDate.getTime() + index * 86400000);
+      return date.toISOString().slice(0, 10).replace(/-/g, '');
+    });
+
+    // ESPN scoreboard accepts one YYYYMMDD date per request. Split ranges
+    // into daily requests, then merge the returned events for the caller.
+    const dailyResults = await Promise.all(dateList.map(async (date) => {
+      const dailyEndpoint = new URL(endpoint.toString());
+      dailyEndpoint.searchParams.set('dates', date);
+      dailyEndpoint.searchParams.set('limit', String(limit));
+      const response = await fetch(dailyEndpoint.toString(), { headers: { Accept: 'application/json' } });
+      const body = await response.text();
+      if (!response.ok) {
+        let upstreamResponse = body;
+        try { upstreamResponse = JSON.parse(body); } catch {}
+        const error = new Error('ESPN scoreboard request failed for ' + date + ' with HTTP ' + response.status);
+        error.diagnostic = {
+          error: 'ESPN rejected a daily scoreboard request.',
+          source: 'ESPN upstream',
+          upstreamStatus: response.status,
+          upstreamStatusText: response.statusText || '',
+          requestUrl: dailyEndpoint.toString(),
+          requestedRange: dates,
+          failedDate: date,
+          upstreamResponse,
+        };
+        throw error;
+      }
+      let data;
+      try { data = JSON.parse(body); }
+      catch { throw new Error('ESPN returned invalid JSON for scoreboard date ' + date); }
+      return { date, data };
+    }));
+
+    const eventsById = new Map();
+    const otherEvents = [];
+    for (const { data } of dailyResults) {
+      for (const event of Array.isArray(data.events) ? data.events : []) {
+        const id = event?.id == null ? '' : String(event.id);
+        if (id) eventsById.set(id, event);
+        else otherEvents.push(event);
+      }
+    }
+
+    const firstPayload = dailyResults[0]?.data || {};
+    const merged = {
+      ...firstPayload,
+      events: [...eventsById.values(), ...otherEvents],
+      count: eventsById.size + otherEvents.length,
+      requestedDates: dateList,
+      requestedRange: dates,
+    };
+    return {
+      status: 200,
+      headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
+      body: JSON.stringify(merged),
+    };
   }
+
+  const event = String(requestUrl.searchParams.get('event') || '').trim();
+  if (!/^\d{1,20}$/.test(event)) {
+    return { status: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Supply a valid ESPN event ID.' }) };
+  }
+  endpoint.searchParams.set('event', event);
 
   let response;
   let body;
@@ -430,7 +508,6 @@ async function getEspnDataHandler(requestUrl, corsHeaders, context) {
     body,
   };
 }
-
 async function getKalshiMarketsHandler(context, req) {
   const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
