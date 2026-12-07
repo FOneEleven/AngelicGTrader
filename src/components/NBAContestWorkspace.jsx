@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
-import { fetchNbaInjuries, fetchNbaPlayerGamelog, fetchNbaScoreboard, nbaDateKey, searchNbaAthletes } from '../lib/nbaData';
+import { fetchNbaDiscoveryMarkets, fetchNbaInjuries, fetchNbaPlayerGamelog, fetchNbaScoreboard, searchNbaAthletes } from '../lib/nbaData';
 
 function teamOf(competitor) {
   const team = competitor?.team || {};
@@ -98,6 +98,8 @@ function injuryRows(payload) {
 export default function NBAContestWorkspace({ markets = [] }) {
   const [games, setGames] = useState([]);
   const [injuries, setInjuries] = useState([]);
+  const [nbaMarkets, setNbaMarkets] = useState(markets);
+  const [marketError, setMarketError] = useState('');
   const [loading, setLoading] = useState(false);
   const [injuryError, setInjuryError] = useState('');
   const [scheduleError, setScheduleError] = useState('');
@@ -115,7 +117,10 @@ export default function NBAContestWorkspace({ markets = [] }) {
     setLoading(true);
     setScheduleError('');
     setInjuryError('');
-    const [scheduleResult, injuryResult] = await Promise.allSettled([fetchNbaScoreboard(new Date(), 8), fetchNbaInjuries()]);
+    setMarketError('');
+    const [scheduleResult, injuryResult, marketResult] = await Promise.allSettled([
+      fetchNbaScoreboard(new Date(), 8), fetchNbaInjuries(), fetchNbaDiscoveryMarkets(),
+    ]);
     if (scheduleResult.status === 'fulfilled') {
       const rows = (scheduleResult.value.events || []).map(eventParts)
         .filter((game) => game.date && game.status !== 'FINAL' && (game.status === 'LIVE' || Date.parse(game.date) > Date.now()))
@@ -125,6 +130,8 @@ export default function NBAContestWorkspace({ markets = [] }) {
     } else setScheduleError(scheduleResult.reason?.message || 'Could not load the NBA schedule.');
     if (injuryResult.status === 'fulfilled') setInjuries(injuryRows(injuryResult.value));
     else setInjuryError(injuryResult.reason?.message || 'Could not load NBA injury reports.');
+    if (marketResult.status === 'fulfilled') setNbaMarkets(marketResult.value);
+    else setMarketError(marketResult.reason?.message || 'Could not refresh NBA player and game markets.');
     setLoading(false);
   };
 
@@ -134,12 +141,12 @@ export default function NBAContestWorkspace({ markets = [] }) {
   const eventMarkets = useMemo(() => {
     if (!selectedGame) return [];
     const code = gameCode(selectedGame).toUpperCase();
-    return markets.filter((market) => {
+    return [...markets, ...nbaMarkets].filter((market, index, all) => all.findIndex((item) => item.ticker === market.ticker) === index).filter((market) => {
       const ticker = String(market.ticker || '').toUpperCase();
       const eventTicker = String(market.eventTicker || '').toUpperCase();
       return ticker.includes(code) || eventTicker.includes(code) || ticker.includes(selectedGame.id);
     });
-  }, [markets, selectedGame]);
+  }, [markets, nbaMarkets, selectedGame]);
   const playerLadders = useMemo(() => {
     const grouped = new Map();
     eventMarkets.map(parsePlayerMarket).filter(Boolean).forEach((market) => {
@@ -222,6 +229,7 @@ export default function NBAContestWorkspace({ markets = [] }) {
         <div>
           <div className="eyebrow" style={{ marginBottom: 8 }}><CalendarDays size={13}/> UPCOMING GAMES</div>
           {scheduleError && <div className="notice error-notice">{scheduleError}</div>}
+          {marketError && <div className="notice error-notice">{marketError}</div>}
           {!games.length && !scheduleError && <div className="empty-state">{loading ? 'Loading upcoming NBA games…' : 'No upcoming NBA games found in the next eight days.'}</div>}
           <div style={{ display: 'grid', gap: 6 }}>
             {games.map((game) => (
