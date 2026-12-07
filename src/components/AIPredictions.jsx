@@ -11,7 +11,6 @@ import { teamStatsCacheKey, getCachedTeamStats, readTeamStatsCache, setCachedTea
 import { readAnalysisCache, setCachedAnalysis, setCachedAnalyses } from '../lib/analysisCache';
 import { appendSystemLogs } from '../lib/systemLogs';
 import { finalInterrogateCandidate } from '../lib/finalInterrogation';
-import NBAContestWorkspace from './NBAContestWorkspace';
 
 const TEAM_TOTAL = /^KX([A-Z0-9]+?)TEAMTOTAL-/;
 
@@ -1462,7 +1461,6 @@ export default function AIPredictions({ dataFolder, onActivity, onNavigate, scan
         )}
         <div className="table-foot"><span>OpenAI analyzes each complete team-total ladder in batches. Moving the slider only selects an already-analyzed line; it does not send another request.</span><span>{predictions.length} entries</span></div>
       </section>
-      <NBAContestWorkspace markets={markets} />
     </div>
   );
 }
