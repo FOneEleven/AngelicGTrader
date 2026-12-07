@@ -289,23 +289,21 @@ export default function NBAContestWorkspace({ markets = [] }) {
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
                   <b>{ladder.player}</b><span className="status-pill">{ladder.type === 'points' ? 'PTS' : '3PT'}</span>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '38px minmax(0,1fr)', gap: 10, marginTop: 8 }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 }}>
-                    <input aria-label={ladder.player + ' market line'} type="range" min="0" max={Math.max(0, ladder.markets.length - 1)} step="1" value={lineIndex} onChange={(event) => setSliderValues((old) => ({ ...old, [ladder.key]: Number(event.target.value) }))} style={{ writingMode: 'vertical-lr', direction: 'rtl', height: 138, width: 26 }} />
-                    <b>{chosenLine?.line ?? '—'}</b>
-                  </div>
-                  <div style={{ minWidth: 0 }}>
-                    <small style={{ display: 'block', marginBottom: 5, opacity: .75 }}>LAST 10 · VS OPPONENT</small>
-                    {gamelogLoading[ladder.key] && <small>Loading ESPN game log…</small>}
-                    {log?.error && <small className="negative">{log.error}</small>}
-                    {log?.rows?.length > 0 && <div style={{ maxHeight: 190, overflowY: 'auto' }}>
-                      {log.rows.map((row, index) => <div key={row.date + row.opponent + index} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: 6, padding: '4px 0', borderBottom: '1px solid var(--border, #333)', fontSize: 11 }}>
-                        <span>{row.opponent || (row.date ? new Date(row.date).toLocaleDateString() : 'Opponent unavailable')}</span>
-                        <b>{row[metric] ?? '—'}</b>
-                      </div>)}
-                    </div>}
-                    {!gamelogLoading[ladder.key] && !log?.rows?.length && !log?.error && <small>Waiting for player log…</small>}
-                  </div>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, marginTop: 8 }}>
+                  <input aria-label={ladder.player + ' market line'} type="range" min="0" max={Math.max(0, ladder.markets.length - 1)} step="1" value={lineIndex} onChange={(event) => setSliderValues((old) => ({ ...old, [ladder.key]: Number(event.target.value) }))} style={{ writingMode: 'vertical-lr', direction: 'rtl', height: 124, width: 28 }} />
+                  <b>{chosenLine?.line ?? '—'}</b>
+                </div>
+                <div style={{ minWidth: 0, marginTop: 9 }}>
+                  <small style={{ display: 'block', marginBottom: 5, opacity: .75 }}>LAST 10 · VS OPPONENT</small>
+                  {gamelogLoading[ladder.key] && <small>Loading ESPN game log…</small>}
+                  {log?.error && <small className="negative">{log.error}</small>}
+                  {log?.rows?.length > 0 && <div style={{ maxHeight: 190, overflowY: 'auto' }}>
+                    {log.rows.map((row, index) => <div key={row.date + row.opponent + index} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: 6, padding: '4px 0', borderBottom: '1px solid var(--border, #333)', fontSize: 11 }}>
+                      <span>{row.opponent || (row.date ? new Date(row.date).toLocaleDateString() : 'Opponent unavailable')}</span>
+                      <b>{row[metric] ?? '—'}</b>
+                    </div>)}
+                  </div>}
+                  {!gamelogLoading[ladder.key] && !log?.rows?.length && !log?.error && <small>Waiting for player log…</small>}
                 </div>
                 <small style={{ display: 'block', opacity: .7, marginTop: 5 }}>{ladder.markets.length} market lines · selected {chosenLine?.line ?? '—'}</small>
               </div>;
