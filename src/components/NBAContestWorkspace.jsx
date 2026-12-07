@@ -156,39 +156,51 @@ export default function NBAContestWorkspace({ markets = [] }) {
   const activeLadder = playerLadders[selectedLadder] || null;
 
   useEffect(() => {
-    if (!activeLadder || gamelogs[activeLadder.key] || gamelogLoading[activeLadder.key]) return;
+    if (!playerLadders.length) return undefined;
     let cancelled = false;
-    const load = async () => {
-      setGamelogLoading((old) => ({ ...old, [activeLadder.key]: true }));
+    const loadAll = async () => {
+      const pending = playerLadders.filter((ladder) => !gamelogs[ladder.key] && !gamelogLoading[ladder.key]);
+      if (!pending.length) return;
+      setGamelogLoading((old) => ({ ...old, ...Object.fromEntries(pending.map((ladder) => [ladder.key, true])) }));
       try {
-        let athleteId = activeLadder.athleteId;
-        if (!athleteId) {
-          let list = athletes;
-          if (!list.length) {
-            const response = await searchNbaAthletes();
-            list = response.athletes || response.items || response.sports?.[0]?.leagues?.[0]?.athletes || [];
-            if (!cancelled) setAthletes(list);
-          }
-          const match = list.find((item) => {
-            const athlete = item.athlete || item;
-            return String(athlete.displayName || athlete.fullName || athlete.name || '').toLowerCase() === activeLadder.player.toLowerCase();
-          });
-          athleteId = (match?.athlete || match)?.id;
+        let list = athletes;
+        if (pending.some((ladder) => !ladder.athleteId) && !list.length) {
+          const response = await searchNbaAthletes();
+          list = response.athletes || response.items || response.sports?.[0]?.leagues?.[0]?.athletes || [];
+          if (!cancelled) setAthletes(list);
         }
-        if (!athleteId) throw new Error('ESPN player ID was not found for ' + activeLadder.player + '.');
         const season = new Date().getMonth() >= 9 ? new Date().getFullYear() + 1 : new Date().getFullYear();
-        const payload = await fetchNbaPlayerGamelog(athleteId, season);
-        const rows = extractGamelogRows(payload);
-        if (!cancelled) setGamelogs((old) => ({ ...old, [activeLadder.key]: { rows, athleteId } }));
+        await Promise.all(pending.map(async (ladder) => {
+          try {
+            let athleteId = ladder.athleteId;
+            if (!athleteId) {
+              const match = list.find((item) => {
+                const athlete = item.athlete || item;
+                const name = String(athlete.displayName || athlete.fullName || athlete.name || '').toLowerCase();
+                return name === ladder.player.toLowerCase();
+              });
+              athleteId = (match?.athlete || match)?.id;
+            }
+            if (!athleteId) throw new Error('ESPN player ID was not found for ' + ladder.player + '.');
+            const payload = await fetchNbaPlayerGamelog(athleteId, season);
+            const rows = extractGamelogRows(payload);
+            if (!cancelled) setGamelogs((old) => ({ ...old, [ladder.key]: { rows, athleteId } }));
+          } catch (error) {
+            if (!cancelled) setGamelogs((old) => ({ ...old, [ladder.key]: { rows: [], error: error.message } }));
+          } finally {
+            if (!cancelled) setGamelogLoading((old) => ({ ...old, [ladder.key]: false }));
+          }
+        }));
       } catch (error) {
-        if (!cancelled) setGamelogs((old) => ({ ...old, [activeLadder.key]: { rows: [], error: error.message } }));
-      } finally {
-        if (!cancelled) setGamelogLoading((old) => ({ ...old, [activeLadder.key]: false }));
+        if (!cancelled) {
+          setGamelogs((old) => ({ ...old, ...Object.fromEntries(pending.map((ladder) => [ladder.key, { rows: [], error: error.message }])) }));
+          setGamelogLoading((old) => ({ ...old, ...Object.fromEntries(pending.map((ladder) => [ladder.key, false])) }));
+        }
       }
     };
-    load();
+    loadAll();
     return () => { cancelled = true; };
-  }, [activeLadder?.key]);
+  }, [selectedGameId, playerLadders.map((ladder) => ladder.key).join('|')]);
 
   const contestMarkets = useMemo(() => {
     const prefixes = { winner: /^KXNBAGAME-/, team: /^KXNBATEAMTOTAL-/, points: /^KXNBAPTS-/, threes: /^KXNBA3PT-/ };
@@ -250,22 +262,36 @@ export default function NBAContestWorkspace({ markets = [] }) {
         {selectedGame && ['points','threes'].includes(contest) && <div>
           <div className="eyebrow" style={{ marginBottom: 8 }}>PLAYER LADDERS · LAST 10 GAMES</div>
           {playerLadders.length === 0 ? <div className="empty-state">No individual points or 3PT ladders were matched to this game in the current market cache.</div> : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
-            {playerLadders.map((ladder, index) => <button key={ladder.key} type="button" className="secondary-btn" onClick={() => setSelectedLadder(index)} style={{ justifyContent: 'space-between', minWidth: 0, borderColor: selectedLadder === index ? 'var(--accent, #c9a45c)' : undefined }}>{ladder.player}<span>{ladder.type === 'points' ? 'PTS' : '3PT'}</span></button>)}
-          </div>}
-          {activeLadder && <div style={{ display: 'grid', gridTemplateColumns: 'minmax(70px, 100px) minmax(0, 1fr)', gap: 16, marginTop: 14, padding: 12, border: '1px solid var(--border, #333)', borderRadius: 10 }}>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-              <b style={{ textAlign: 'center' }}>{activeLadder.player}</b>
-              <input aria-label={activeLadder.player + ' market line'} type="range" min="0" max={Math.max(0, activeLadder.markets.length - 1)} step="1" value={ladderIndex} onChange={(event) => setSliderValues((old) => ({ ...old, [activeLadder.key]: Number(event.target.value) }))} style={{ writingMode: 'vertical-lr', direction: 'rtl', height: 170, width: 28 }} />
-              <b>{selectedMarket?.line ?? '—'}</b>
-              <small>{activeLadder.type === 'points' ? 'POINTS' : '3PT MADE'}</small>
-            </div>
-            <div>
-              <b>Last 10 performances vs opponent</b>
-              {gamelogLoading[activeLadder.key] && <div className="empty-state">Loading ESPN player game log…</div>}
-              {selectedLog?.error && <div className="notice error-notice">{selectedLog.error}</div>}
-              {recentRows.length > 0 && <div className="table-wrap"><table><thead><tr><th>GAME</th><th>OPPONENT</th><th>{activeLadder.type === 'points' ? 'PTS' : '3PT'}</th></tr></thead><tbody>{recentRows.map((row,index) => <tr key={row.date + row.opponent + index}><td>{row.date ? new Date(row.date).toLocaleDateString() : '—'}</td><td>{row.opponent || '—'}</td><td><b>{activeLadder.type === 'points' ? row.points ?? '—' : row.threes ?? '—'}</b></td></tr>)}</tbody></table></div>}
-              {!gamelogLoading[activeLadder.key] && !recentRows.length && !selectedLog?.error && <div className="empty-state">No game-log rows were returned for this player.</div>}
-            </div>
+            {playerLadders.map((ladder) => {
+              const log = gamelogs[ladder.key];
+              const lineIndex = sliderValues[ladder.key] ?? Math.max(0, ladder.markets.length - 1);
+              const chosenLine = ladder.markets[lineIndex];
+              const metric = ladder.type === 'points' ? 'points' : 'threes';
+              return <div key={ladder.key} style={{ minWidth: 0, padding: 10, border: '1px solid var(--border, #333)', borderRadius: 9 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                  <b>{ladder.player}</b><span className="status-pill">{ladder.type === 'points' ? 'PTS' : '3PT'}</span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '38px minmax(0,1fr)', gap: 10, marginTop: 8 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 }}>
+                    <input aria-label={ladder.player + ' market line'} type="range" min="0" max={Math.max(0, ladder.markets.length - 1)} step="1" value={lineIndex} onChange={(event) => setSliderValues((old) => ({ ...old, [ladder.key]: Number(event.target.value) }))} style={{ writingMode: 'vertical-lr', direction: 'rtl', height: 138, width: 26 }} />
+                    <b>{chosenLine?.line ?? '—'}</b>
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <small style={{ display: 'block', marginBottom: 5, opacity: .75 }}>LAST 10 · VS OPPONENT</small>
+                    {gamelogLoading[ladder.key] && <small>Loading ESPN game log…</small>}
+                    {log?.error && <small className="negative">{log.error}</small>}
+                    {log?.rows?.length > 0 && <div style={{ maxHeight: 190, overflowY: 'auto' }}>
+                      {log.rows.map((row, index) => <div key={row.date + row.opponent + index} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: 6, padding: '4px 0', borderBottom: '1px solid var(--border, #333)', fontSize: 11 }}>
+                        <span>{row.opponent || (row.date ? new Date(row.date).toLocaleDateString() : 'Opponent unavailable')}</span>
+                        <b>{row[metric] ?? '—'}</b>
+                      </div>)}
+                    </div>}
+                    {!gamelogLoading[ladder.key] && !log?.rows?.length && !log?.error && <small>Waiting for player log…</small>}
+                  </div>
+                </div>
+                <small style={{ display: 'block', opacity: .7, marginTop: 5 }}>{ladder.markets.length} market lines · selected {chosenLine?.line ?? '—'}</small>
+              </div>;
+            })}
           </div>}
         </div>}
       </div>
