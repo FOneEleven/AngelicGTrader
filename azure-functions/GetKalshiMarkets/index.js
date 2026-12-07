@@ -313,6 +313,22 @@ async function getKalshiMarketsHandler(context, req) {
       };
       return;
     }
+    if (requestUrl.searchParams.get('action') === 'quotes') {
+      const tickers = [...new Set((requestUrl.searchParams.get('tickers') || '').split(',').map((value) => value.trim()).filter((value) => /^[A-Z0-9-]{3,128}$/.test(value)))].slice(0, 100);
+      if (!tickers.length) { context.res = { status: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Supply one or more market tickers.' }) }; return; }
+      const url = new URL(KALSHI_BASE + '/markets');
+      url.searchParams.set('tickers', tickers.join(',')); url.searchParams.set('limit', String(tickers.length));
+      const response = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
+      if (!response.ok) throw new Error('Kalshi quote refresh returned HTTP ' + response.status);
+      const payload = await response.json();
+      const markets = (Array.isArray(payload.markets) ? payload.markets : []).map((market) => ({
+        ticker: market.ticker, status: market.status || '',
+        yesAsk: market.yes_ask_dollars ?? (market.yes_ask == null ? null : Number(market.yes_ask) / 100),
+        lastPrice: market.last_price_dollars ?? (market.last_price == null ? null : Number(market.last_price) / 100),
+        volume24h: market.volume_24h_fp ?? market.volume_24h ?? 0,
+      }));
+      context.res = { status: 200, headers: corsHeaders, body: JSON.stringify({ markets, fetchedAt: new Date().toISOString() }) }; return;
+    }
     if (requestUrl.searchParams.get('action') === 'score-resolve') {
       let games = [];
       try { games = JSON.parse(requestUrl.searchParams.get('games') || '[]'); } catch {}
