@@ -162,8 +162,10 @@ export default function NBAContestWorkspace({ markets = [] }) {
       ladder.athleteId = ladder.athleteId || market.athleteId;
     });
     const sorted = [...grouped.values()].map((ladder) => ({ ...ladder, markets: ladder.markets.sort((a,b) => (a.line ?? 0) - (b.line ?? 0)) }))
-      .sort((a,b) => a.player.localeCompare(b.player));
-    return [...sorted.filter((ladder) => ladder.type === 'points').slice(0, 3), ...sorted.filter((ladder) => ladder.type === 'threes').slice(0, 3)];
+      .sort((a,b) => Math.max(...b.markets.map((market) => Number(market.volume24h) || 0)) - Math.max(...a.markets.map((market) => Number(market.volume24h) || 0)) || a.player.localeCompare(b.player));
+    const selected = [...sorted.filter((ladder) => ladder.type === 'points').slice(0, 3), ...sorted.filter((ladder) => ladder.type === 'threes').slice(0, 3)];
+    const selectedKeys = new Set(selected.map((ladder) => ladder.key));
+    return [...selected, ...sorted.filter((ladder) => !selectedKeys.has(ladder.key)).slice(0, Math.max(0, 6 - selected.length))];
   }, [eventMarkets]);
   const activeLadder = playerLadders[selectedLadder] || null;
 
