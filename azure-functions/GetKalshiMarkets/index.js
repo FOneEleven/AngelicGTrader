@@ -28,7 +28,77 @@ async function fetchDiscoveryMarkets() {
       markets: markets.filter((market) => ['open', 'active'].includes(String(market.status || '').toLowerCase())),
     };
   }));
+
+  // Attach verified ESPN fixture start times to moneyline markets before the
+  // discovery payload reaches the browser. Kalshi occurrence/expiration
+  // timestamps are not substitutes for a scheduled game start.
+  await enrichDiscoveryMoneylineTimes(discovered);
   return discovered;
+}
+
+const MONEYLINE_TICKER_DATE = /-(\\d{2})(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(\\d{2})([a-z]{3})([a-z]{3})/i;
+const MONEYLINE_TEAM_ALIASES = {
+  NBA: { GS: 'GSW', GSW: 'GSW', NO: 'NO', NOP: 'NO', NY: 'NYK', NYK: 'NYK', SA: 'SA', SAS: 'SA', WSH: 'WAS', WAS: 'WAS' },
+  NFL: { WSH: 'WAS', WAS: 'WAS', JAC: 'JAX', JAX: 'JAX', LA: 'LAR', LAR: 'LAR' },
+};
+function canonicalScheduleAbbreviation(league, abbreviation) {
+  const value = String(abbreviation || '').toUpperCase();
+  return (MONEYLINE_TEAM_ALIASES[league] || {})[value] || value;
+}
+async function enrichDiscoveryMoneylineTimes(discovered) {
+  const months = { jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12' };
+  const groups = new Map();
+
+  for (const series of discovered) {
+    if (series.type !== 'team-v-team' || !['KXNFLGAME', 'KXNBAGAME'].includes(series.seriesTicker)) continue;
+    for (const market of series.markets || []) {
+      const eventTicker = String(market.event_ticker || market.ticker || '');
+      const match = eventTicker.match(MONEYLINE_TICKER_DATE);
+      if (!match) continue;
+      const date = '20' + match[1] + months[match[2].toLowerCase()] + match[3];
+      const key = series.league + '|' + date;
+      if (!groups.has(key)) groups.set(key, { league: series.league, date, markets: [] });
+      groups.get(key).markets.push({
+        market,
+        away: canonicalScheduleAbbreviation(series.league, match[4]),
+        home: canonicalScheduleAbbreviation(series.league, match[5]),
+      });
+    }
+  }
+
+  await Promise.all([...groups.values()].map(async ({ league, date, markets }) => {
+    try {
+      const sport = league === 'NBA' ? 'basketball/nba' : 'football/nfl';
+      const url = new URL(ESPN_BASE + '/' + sport + '/scoreboard');
+      url.searchParams.set('dates', date);
+      url.searchParams.set('limit', '1000');
+      const response = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
+      if (!response.ok) throw new Error('ESPN ' + league + ' schedule HTTP ' + response.status);
+      const data = await response.json();
+      const events = (data.events || []).map((event) => scoreboardEvent(event, league));
+
+      for (const entry of markets) {
+        const matches = events.filter((event) => {
+          const away = event.awayTeam.map((name) => canonicalScheduleAbbreviation(league, name)).map((name) => name.toUpperCase());
+          const home = event.homeTeam.map((name) => canonicalScheduleAbbreviation(league, name)).map((name) => name.toUpperCase());
+          return away.includes(entry.away) && home.includes(entry.home);
+        });
+        if (matches.length !== 1) continue;
+        const event = matches[0];
+        const timestamp = String(event.eventStartTime || '');
+        // ESPN's ISO-8601 schedule timestamp must carry an explicit timezone.
+        if (!/T.*(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(timestamp) || !Number.isFinite(Date.parse(timestamp))) continue;
+        entry.market.event_start_time = timestamp;
+        entry.market.event_start_time_source = 'ESPN';
+        entry.market.event_start_time_verified = true;
+        entry.market.espn_event_id = event.eventId || null;
+        entry.market.event_status = event.status || 'UNKNOWN';
+      }
+    } catch (error) {
+      // A failed league/date lookup must not abort discovery for other dates.
+      console.warn('ESPN moneyline schedule enrichment failed:', league, date, error.message);
+    }
+  }));
 }
 
 const PRIORITY_SERIES = [
