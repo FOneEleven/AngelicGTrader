@@ -34,9 +34,9 @@ function eventParts(event) {
 function gameCode(game) {
   const date = new Date(game.date);
   if (!Number.isFinite(date.getTime())) return game.id;
-  const month = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'][date.getMonth()];
-  const year = String(date.getFullYear()).slice(-2);
-  return year + month + String(date.getDate()).padStart(2, '0') + (game.away.abbreviation || 'AWY') + (game.home.abbreviation || 'HME');
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: '2-digit', month: 'short', day: '2-digit' }).formatToParts(date);
+  const get = (type) => parts.find((part) => part.type === type)?.value || '';
+  return get('year') + get('month').toUpperCase() + get('day') + (game.away.abbreviation || 'AWY') + (game.home.abbreviation || 'HME');
 }
 function parsePlayerMarket(market) {
   const label = String(market.subtitle || market.title || '');
@@ -53,27 +53,27 @@ function parsePlayerMarket(market) {
 }
 function extractGamelogRows(payload) {
   const rows = [];
-  const walk = (value) => {
-    if (!value || typeof value !== 'object') return;
-    if (Array.isArray(value)) { value.forEach(walk); return; }
-    const stats = value.statistics || value.stats || value;
-    const points = Number(stats.points ?? stats.PTS ?? stats.pts ?? stats.pointsScored);
-    const threes = Number(stats.threePointFieldGoalsMade ?? stats.threePointersMade ?? stats['3PM'] ?? stats['3PT'] ?? stats.threePointFieldGoals);
-    if (Number.isFinite(points) || Number.isFinite(threes)) {
-      const date = value.date || value.gameDate || value.eventDate || value.competition?.date || '';
-      const opponent = value.opponent?.displayName || value.opponent?.name || value.opponent?.abbreviation ||
-        value.competitor?.displayName || value.opponentName || '';
-      rows.push({ date, opponent, points: Number.isFinite(points) ? points : null, threes: Number.isFinite(threes) ? threes : null, result: value.result || value.gameResult || '' });
+  const names = payload?.names || payload?.labels || [];
+  const eventValues = Array.isArray(payload?.events) ? payload.events : Object.values(payload?.events || {});
+  const statIndex = (pattern) => names.findIndex((name) => pattern.test(String(name || '')));
+  const pointsIndex = statIndex(/^(points|pts)$/i);
+  const threesIndex = statIndex(/three.?point.*made|3pt|3pm/i);
+  for (const event of eventValues) {
+    const stats = event.stats || event.statistics || [];
+    const valueAt = (index) => index >= 0 ? Number(Array.isArray(stats) ? stats[index] : stats?.[names[index]]) : NaN;
+    const points = Number(event.points ?? event.PTS ?? event.pts ?? valueAt(pointsIndex));
+    const threes = Number(event.threePointFieldGoalsMade ?? event.threePointersMade ?? event['3PM'] ?? valueAt(threesIndex));
+    const date = event.date || event.gameDate || event.eventDate || event.competition?.date || '';
+    const opponent = event.opponent?.displayName || event.opponent?.name || event.opponent?.abbreviation ||
+      event.opponent?.shortDisplayName || event.competitor?.displayName || event.opponentName || '';
+    if (date && (Number.isFinite(points) || Number.isFinite(threes))) {
+      rows.push({ date, opponent, points: Number.isFinite(points) ? points : null, threes: Number.isFinite(threes) ? threes : null, result: event.result || event.gameResult || '' });
     }
-    Object.entries(value).forEach(([key, child]) => {
-      if (key !== 'statistics' && key !== 'stats') walk(child);
-    });
-  };
-  walk(payload);
+  }
   const unique = new Map();
   rows.forEach((row) => {
     const key = [row.date, row.opponent, row.points, row.threes].join('|');
-    if (row.date && !unique.has(key)) unique.set(key, row);
+    if (!unique.has(key)) unique.set(key, row);
   });
   return [...unique.values()].sort((a, b) => Date.parse(b.date || '') - Date.parse(a.date || '')).slice(0, 10);
 }
@@ -119,7 +119,7 @@ export default function NBAContestWorkspace({ markets = [] }) {
     const [scheduleResult, injuryResult] = await Promise.allSettled([fetchNbaScoreboard(new Date(), 8), fetchNbaInjuries()]);
     if (scheduleResult.status === 'fulfilled') {
       const rows = (scheduleResult.value.events || []).map(eventParts)
-        .filter((game) => game.date && game.status !== 'FINAL')
+        .filter((game) => game.date && game.status !== 'FINAL' && (game.status === 'LIVE' || Date.parse(game.date) > Date.now()))
         .sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
       setGames(rows);
       setSelectedGameId((old) => rows.some((game) => game.id === old) ? old : rows[0]?.id || '');
