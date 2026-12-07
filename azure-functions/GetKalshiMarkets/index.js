@@ -36,7 +36,7 @@ async function fetchDiscoveryMarkets() {
   return discovered;
 }
 
-const MONEYLINE_TICKER_DATE = /-(\\d{2})(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(\\d{2})([a-z]{3})([a-z]{3})/i;
+const MONEYLINE_TICKER_DATE = /-(\d{2})(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(\d{2})([a-z]{3})([a-z]{3})/i;
 const MONEYLINE_TEAM_ALIASES = {
   NBA: { GS: 'GSW', GSW: 'GSW', NO: 'NO', NOP: 'NO', NY: 'NYK', NYK: 'NYK', SA: 'SA', SAS: 'SA', WSH: 'WAS', WAS: 'WAS' },
   NFL: { WSH: 'WAS', WAS: 'WAS', JAC: 'JAX', JAX: 'JAX', LA: 'LAR', LAR: 'LAR' },
@@ -87,7 +87,7 @@ async function enrichDiscoveryMoneylineTimes(discovered) {
         const event = matches[0];
         const timestamp = String(event.eventStartTime || '');
         // ESPN's ISO-8601 schedule timestamp must carry an explicit timezone.
-        if (!/T.*(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(timestamp) || !Number.isFinite(Date.parse(timestamp))) continue;
+        if (!/T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(timestamp) || !Number.isFinite(Date.parse(timestamp))) continue;
         entry.market.event_start_time = timestamp;
         entry.market.event_start_time_source = 'ESPN';
         entry.market.event_start_time_verified = true;
