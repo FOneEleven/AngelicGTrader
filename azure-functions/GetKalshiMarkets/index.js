@@ -364,11 +364,23 @@ async function resolveGameScore(game) {
 // avoiding a second Azure Function registration or route.
 async function getEspnDataHandler(requestUrl, corsHeaders, context) {
   const resource = String(requestUrl.searchParams.get('resource') || '').toLowerCase();
-  if (!['scoreboard', 'summary'].includes(resource)) {
+  if (!['scoreboard', 'summary', 'injuries', 'athletes', 'gamelog'].includes(resource)) {
     return { status: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Unsupported ESPN resource.' }) };
   }
 
-  const endpoint = new URL(ESPN_BASE + '/basketball/nba/' + resource);
+  let endpoint;
+  if (resource === 'gamelog') {
+    const athlete = String(requestUrl.searchParams.get('athlete') || '').trim();
+    const season = String(requestUrl.searchParams.get('season') || '').trim();
+    if (!/^\d{1,20}$/.test(athlete) || !/^\d{4}$/.test(season)) {
+      return { status: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Supply a valid ESPN athlete ID and four-digit season.' }) };
+    }
+    endpoint = new URL('https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/' + athlete + '/gamelog');
+    endpoint.searchParams.set('season', season);
+  } else {
+    endpoint = new URL(ESPN_BASE + '/basketball/nba/' + resource);
+    if (resource === 'athletes') endpoint.searchParams.set('limit', '1000');
+  }
   if (resource === 'scoreboard') {
     const dates = String(requestUrl.searchParams.get('dates') || '').trim();
     if (!/^\d{8}(?:-\d{8})?$/.test(dates)) {
@@ -455,6 +467,27 @@ async function getEspnDataHandler(requestUrl, corsHeaders, context) {
       headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
       body: JSON.stringify(merged),
     };
+  }
+
+  if (['injuries', 'athletes', 'gamelog'].includes(resource)) {
+    let response;
+    let body;
+    try {
+      response = await fetch(endpoint.toString(), { headers: { Accept: 'application/json' } });
+      body = await response.text();
+    } catch (error) {
+      const diagnostic = { error: 'ESPN request could not be completed.', source: 'ESPN upstream', requestUrl: endpoint.toString(), cause: error.message || String(error) };
+      context?.log?.error('ESPN upstream request failed:', JSON.stringify(diagnostic));
+      return { status: 502, headers: { ...corsHeaders, 'Cache-Control': 'no-store' }, body: JSON.stringify(diagnostic) };
+    }
+    if (!response.ok) {
+      let upstreamResponse = body;
+      try { upstreamResponse = JSON.parse(body); } catch {}
+      const diagnostic = { error: 'ESPN rejected the upstream request.', source: 'ESPN upstream', upstreamStatus: response.status, upstreamStatusText: response.statusText || '', requestUrl: endpoint.toString(), upstreamResponse };
+      context?.log?.error('ESPN upstream HTTP error:', JSON.stringify(diagnostic));
+      return { status: 502, headers: { ...corsHeaders, 'Cache-Control': 'no-store' }, body: JSON.stringify(diagnostic) };
+    }
+    return { status: 200, headers: { ...corsHeaders, 'Cache-Control': 'no-store' }, body };
   }
 
   const event = String(requestUrl.searchParams.get('event') || '').trim();
