@@ -382,7 +382,7 @@ async function getEspnDataHandler(requestUrl, corsHeaders, context) {
     endpoint = new URL('https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/' + athlete + '/gamelog');
     endpoint.searchParams.set('season', season);
   } else {
-    endpoint = new URL(ESPN_BASE + '/basketball/nba/' + resource);
+    endpoint = new URL(ESPN_BASE + '/basketball/nba/' + (resource === 'athletes' ? 'players' : resource));
     if (resource === 'athletes') endpoint.searchParams.set('limit', '1000');
   }
   if (resource === 'scoreboard') {
