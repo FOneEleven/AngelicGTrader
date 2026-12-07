@@ -364,149 +364,58 @@ async function resolveGameScore(game) {
 // avoiding a second Azure Function registration or route.
 async function getEspnDataHandler(requestUrl, corsHeaders, context) {
   const resource = String(requestUrl.searchParams.get('resource') || '').toLowerCase();
-  if (!['scoreboard', 'summary'].includes(resource)) {
-    return { status: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Unsupported ESPN resource.' }) };
-  }
-
-  const endpoint = new URL(ESPN_BASE + '/basketball/nba/' + resource);
+  const allowed = new Set(['scoreboard', 'summary', 'injuries', 'athletes', 'gamelog']);
+  if (!allowed.has(resource)) return { status: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Unsupported ESPN resource.' }) };
+  const base = ESPN_BASE + '/basketball/nba';
+  let endpoint;
   if (resource === 'scoreboard') {
     const dates = String(requestUrl.searchParams.get('dates') || '').trim();
-    if (!/^\d{8}(?:-\d{8})?$/.test(dates)) {
-      return { status: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Supply dates as YYYYMMDD or YYYYMMDD-YYYYMMDD.' }) };
+    if (!/^\d{8}(?:-\d{8})?$/.test(dates)) return { status:400,headers:corsHeaders,body:JSON.stringify({error:'Supply dates as YYYYMMDD or YYYYMMDD-YYYYMMDD.'}) };
+    const [firstText,lastText=firstText]=dates.split('-');
+    const parseDate=(s)=>{const y=+s.slice(0,4),m=+s.slice(4,6),d=+s.slice(6,8),v=new Date(Date.UTC(y,m-1,d));return v.getUTCFullYear()===y&&v.getUTCMonth()===m-1&&v.getUTCDate()===d?v:null;};
+    const first=parseDate(firstText),last=parseDate(lastText);
+    if(!first||!last||last<first)return {status:400,headers:corsHeaders,body:JSON.stringify({error:'Invalid ESPN date range.'})};
+    const count=Math.floor((last-first)/86400000)+1;
+    if(count>31)return {status:400,headers:corsHeaders,body:JSON.stringify({error:'ESPN scoreboard ranges are limited to 31 days.'})};
+    const limit=Math.max(1,Math.min(1000,Number(requestUrl.searchParams.get('limit')||500)));
+    const requestedDates=Array.from({length:count},(_,i)=>new Date(first.getTime()+i*86400000).toISOString().slice(0,10).replace(/-/g,''));
+    try {
+      const payloads=await Promise.all(requestedDates.map(async(date)=>{
+        const url=new URL(base+'/scoreboard');url.searchParams.set('dates',date);url.searchParams.set('limit',String(Number.isFinite(limit)?limit:500));
+        const response=await fetch(url.toString(),{headers:{Accept:'application/json'},signal:AbortSignal.timeout(30000)});
+        const body=await response.text();
+        if(!response.ok){let detail=body;try{detail=JSON.parse(body)}catch{};const error=new Error('ESPN scoreboard request failed for '+date+' with HTTP '+response.status);error.diagnostic={requestUrl:url.toString(),upstreamStatus:response.status,upstreamResponse:detail};throw error;}
+        return JSON.parse(body);
+      }));
+      const events=new Map();for(const payload of payloads)for(const event of Array.isArray(payload.events)?payload.events:[])if(event?.id!=null)events.set(String(event.id),event);
+      return {status:200,headers:{...corsHeaders,'Cache-Control':'no-store'},body:JSON.stringify({...(payloads[0]||{}),events:[...events.values()],count:events.size,requestedDates,requestedRange:dates})};
+    } catch(error) {
+      context?.log?.error?.('ESPN scoreboard proxy failed:',JSON.stringify(error.diagnostic||{message:error.message}));
+      return {status:502,headers:{...corsHeaders,'Cache-Control':'no-store'},body:JSON.stringify({error:error.message||'ESPN scoreboard request failed.',...(error.diagnostic||{})})};
     }
-
-    const dateParts = dates.split('-');
-    const parseDate = (value) => {
-      const year = Number(value.slice(0, 4));
-      const month = Number(value.slice(4, 6));
-      const day = Number(value.slice(6, 8));
-      const date = new Date(Date.UTC(year, month - 1, day));
-      if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
-      return date;
-    };
-    const firstDate = parseDate(dateParts[0]);
-    const lastDate = parseDate(dateParts[1] || dateParts[0]);
-    if (!firstDate || !lastDate || lastDate < firstDate) {
-      return { status: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Invalid ESPN date range. Use real dates in YYYYMMDD-YYYYMMDD order.' }) };
-    }
-
-    const dayCount = Math.floor((lastDate.getTime() - firstDate.getTime()) / 86400000) + 1;
-    if (dayCount > 31) {
-      return { status: 400, headers: corsHeaders, body: JSON.stringify({ error: 'ESPN scoreboard ranges are limited to 31 days per request.' }) };
-    }
-
-    const requestedLimit = Number(requestUrl.searchParams.get('limit') || 500);
-    const limit = Math.max(1, Math.min(1000, Number.isFinite(requestedLimit) ? requestedLimit : 500));
-    const dateList = Array.from({ length: dayCount }, (_, index) => {
-      const date = new Date(firstDate.getTime() + index * 86400000);
-      return date.toISOString().slice(0, 10).replace(/-/g, '');
-    });
-
-    // ESPN scoreboard accepts one YYYYMMDD date per request. Split ranges
-    // into daily requests, then merge the returned events for the caller.
-    const dailyResults = await Promise.all(dateList.map(async (date) => {
-      const dailyEndpoint = new URL(endpoint.toString());
-      dailyEndpoint.searchParams.set('dates', date);
-      dailyEndpoint.searchParams.set('limit', String(limit));
-      const response = await fetch(dailyEndpoint.toString(), { headers: { Accept: 'application/json' } });
-      const body = await response.text();
-      if (!response.ok) {
-        let upstreamResponse = body;
-        try { upstreamResponse = JSON.parse(body); } catch {}
-        const error = new Error('ESPN scoreboard request failed for ' + date + ' with HTTP ' + response.status);
-        error.diagnostic = {
-          error: 'ESPN rejected a daily scoreboard request.',
-          source: 'ESPN upstream',
-          upstreamStatus: response.status,
-          upstreamStatusText: response.statusText || '',
-          requestUrl: dailyEndpoint.toString(),
-          requestedRange: dates,
-          failedDate: date,
-          upstreamResponse,
-        };
-        throw error;
-      }
-      let data;
-      try { data = JSON.parse(body); }
-      catch { throw new Error('ESPN returned invalid JSON for scoreboard date ' + date); }
-      return { date, data };
-    }));
-
-    const eventsById = new Map();
-    const otherEvents = [];
-    for (const { data } of dailyResults) {
-      for (const event of Array.isArray(data.events) ? data.events : []) {
-        const id = event?.id == null ? '' : String(event.id);
-        if (id) eventsById.set(id, event);
-        else otherEvents.push(event);
-      }
-    }
-
-    const firstPayload = dailyResults[0]?.data || {};
-    const merged = {
-      ...firstPayload,
-      events: [...eventsById.values(), ...otherEvents],
-      count: eventsById.size + otherEvents.length,
-      requestedDates: dateList,
-      requestedRange: dates,
-    };
-    return {
-      status: 200,
-      headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
-      body: JSON.stringify(merged),
-    };
   }
-
-  const event = String(requestUrl.searchParams.get('event') || '').trim();
-  if (!/^\d{1,20}$/.test(event)) {
-    return { status: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Supply a valid ESPN event ID.' }) };
+  if(resource==='summary'){
+    const event=String(requestUrl.searchParams.get('event')||'').trim();
+    if(!/^\d{1,20}$/.test(event))return {status:400,headers:corsHeaders,body:JSON.stringify({error:'Supply a valid ESPN event ID.'})};
+    endpoint=new URL(base+'/summary');endpoint.searchParams.set('event',event);
+  } else if(resource==='gamelog'){
+    const athlete=String(requestUrl.searchParams.get('athlete')||'').trim(),season=String(requestUrl.searchParams.get('season')||'').trim();
+    if(!/^\d{1,20}$/.test(athlete)||!/^\d{4}$/.test(season))return {status:400,headers:corsHeaders,body:JSON.stringify({error:'Supply a valid ESPN athlete ID and four-digit season.'})};
+    endpoint=new URL('https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/'+athlete+'/gamelog');endpoint.searchParams.set('season',season);
+  } else {
+    endpoint=new URL(base+'/'+resource);
+    if(resource==='athletes'){const limit=requestUrl.searchParams.get('limit');if(limit)endpoint.searchParams.set('limit',limit);else endpoint.searchParams.set('limit','1000');}
   }
-  endpoint.searchParams.set('event', event);
-
-  let response;
-  let body;
   try {
-    response = await fetch(endpoint.toString(), { headers: { Accept: 'application/json' } });
-    body = await response.text();
-  } catch (error) {
-    const diagnostic = {
-      error: 'ESPN request could not be completed.',
-      source: 'ESPN upstream',
-      requestUrl: endpoint.toString(),
-      cause: error.message || String(error),
-    };
-    context?.log?.error('ESPN upstream request failed:', JSON.stringify(diagnostic));
-    return {
-      status: 502,
-      headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
-      body: JSON.stringify(diagnostic),
-    };
+    const response=await fetch(endpoint.toString(),{headers:{Accept:'application/json'},signal:AbortSignal.timeout(30000)});
+    const body=await response.text();
+    if(!response.ok){let upstreamResponse=body;try{upstreamResponse=JSON.parse(body)}catch{};const diagnostic={error:'ESPN rejected the upstream request.',source:'ESPN upstream',upstreamStatus:response.status,upstreamStatusText:response.statusText||'',requestUrl:endpoint.toString(),upstreamResponse};context?.log?.error?.('ESPN upstream HTTP error:',JSON.stringify(diagnostic));return {status:502,headers:{...corsHeaders,'Cache-Control':'no-store'},body:JSON.stringify(diagnostic)};}
+    try{JSON.parse(body)}catch{return {status:502,headers:corsHeaders,body:JSON.stringify({error:'ESPN returned invalid JSON.',requestUrl:endpoint.toString(),detail:body.slice(0,500)})};}
+    return {status:200,headers:{...corsHeaders,'Cache-Control':'no-store'},body};
+  } catch(error) {
+    context?.log?.error?.('ESPN upstream request failed:',error.message);
+    return {status:502,headers:corsHeaders,body:JSON.stringify({error:'ESPN request could not be completed.',requestUrl:endpoint.toString(),detail:error.message||'Upstream request failed.'})};
   }
-
-  if (!response.ok) {
-    let upstreamBody = body;
-    try { upstreamBody = JSON.parse(body); } catch {}
-    const diagnostic = {
-      error: 'ESPN rejected the upstream request.',
-      source: 'ESPN upstream',
-      upstreamStatus: response.status,
-      upstreamStatusText: response.statusText || '',
-      requestUrl: endpoint.toString(),
-      upstreamResponse: upstreamBody,
-    };
-    context?.log?.error('ESPN upstream HTTP error:', JSON.stringify(diagnostic));
-    return {
-      status: 502,
-      headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
-      body: JSON.stringify(diagnostic),
-    };
-  }
-
-  return {
-    status: 200,
-    headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
-    body,
-  };
 }
 async function getKalshiMarketsHandler(context, req) {
   const corsHeaders = {
