@@ -184,7 +184,10 @@ export default function NBAContestWorkspace({ markets = [] }) {
           if (!cancelled) setAthletes(list);
         }
         const season = new Date().getMonth() >= 9 ? new Date().getFullYear() + 1 : new Date().getFullYear();
-        await Promise.all(pending.map(async (ladder) => {
+        for (let index = 0; index < pending.length; index += 1) {
+          const ladder = pending[index];
+          if (index > 0) await new Promise((resolve) => setTimeout(resolve, 800));
+          if (cancelled) return;
           try {
             let athleteId = ladder.athleteId;
             if (!athleteId) {
@@ -204,7 +207,7 @@ export default function NBAContestWorkspace({ markets = [] }) {
           } finally {
             if (!cancelled) setGamelogLoading((old) => ({ ...old, [ladder.key]: false }));
           }
-        }));
+        }
       } catch (error) {
         if (!cancelled) {
           setGamelogs((old) => ({ ...old, ...Object.fromEntries(pending.map((ladder) => [ladder.key, { rows: [], error: error.message }])) }));
