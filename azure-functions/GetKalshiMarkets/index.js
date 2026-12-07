@@ -359,6 +359,41 @@ async function resolveGameScore(game) {
     comparison:teamScore+' '+(actualYes ? '>' : '<=')+' '+line+'; '+side+' '+(won ? 'WON' : 'LOST') };
 }
 
+// Separate ESPN proxy handler, hosted by the existing GetKalshiMarkets endpoint.
+// The action dispatch keeps this independent from Kalshi market discovery while
+// avoiding a second Azure Function registration or route.
+async function getEspnDataHandler(requestUrl, corsHeaders) {
+  const resource = String(requestUrl.searchParams.get('resource') || '').toLowerCase();
+  if (!['scoreboard', 'summary'].includes(resource)) {
+    return { status: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Unsupported ESPN resource.' }) };
+  }
+
+  const endpoint = new URL(ESPN_BASE + '/basketball/nba/' + resource);
+  if (resource === 'scoreboard') {
+    const dates = String(requestUrl.searchParams.get('dates') || '').trim();
+    if (!/^\\d{8}(?:-\\d{8})?$/.test(dates)) {
+      return { status: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Supply dates as YYYYMMDD or YYYYMMDD-YYYYMMDD.' }) };
+    }
+    endpoint.searchParams.set('dates', dates);
+    const limit = Number(requestUrl.searchParams.get('limit') || 500);
+    endpoint.searchParams.set('limit', String(Math.max(1, Math.min(1000, Number.isFinite(limit) ? limit : 500))));
+  } else {
+    const event = String(requestUrl.searchParams.get('event') || '').trim();
+    if (!/^\\d{1,20}$/.test(event)) {
+      return { status: 400, headers: corsHeaders, body: JSON.stringify({ error: 'Supply a valid ESPN event ID.' }) };
+    }
+    endpoint.searchParams.set('event', event);
+  }
+
+  const response = await fetch(endpoint.toString(), { headers: { Accept: 'application/json' } });
+  const body = await response.text();
+  return {
+    status: response.status,
+    headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
+    body,
+  };
+}
+
 async function getKalshiMarketsHandler(context, req) {
   const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
@@ -374,6 +409,10 @@ async function getKalshiMarketsHandler(context, req) {
 
   try {
     const requestUrl = new URL(req.url || 'https://localhost/api/GetKalshiMarkets');
+    if (requestUrl.searchParams.get('action') === 'espn') {
+      context.res = await getEspnDataHandler(requestUrl, corsHeaders);
+      return;
+    }
     if (requestUrl.searchParams.get('action') === 'discovery') {
       const discovered = await fetchDiscoveryMarkets();
       context.res = {
