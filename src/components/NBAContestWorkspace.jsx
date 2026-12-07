@@ -40,13 +40,12 @@ function gameCode(game) {
 }
 function parsePlayerMarket(market) {
   const label = String(market.subtitle || market.title || '');
-  const lineMatch = label.match(/(?:over|at least)\s*([\d.]+)/i) || String(market.ticker || '').match(/-(\d+(?:\.\d+)?)$/);
-  const player = label
+  const lineMatch = label.match(/:\s*([\d.]+)\s*\+/) || label.match(/(?:over|at least)\s*([\d.]+)/i) || String(market.ticker || '').match(/-(\d+(?:\.\d+)?)$/);
+  const player = (label.match(/^(.+?):\s*[\d.]+\s*\+/)?.[1] || label
     .replace(/^Will\s+/i, '')
     .replace(/\s+(?:score|make|record)\s+(?:over|at least)\s+[\d.]+.*$/i, '')
     .replace(/\s+over\s+[\d.]+.*$/i, '')
-    .replace(/\s+(?:points|three-pointers|3-pointers|3pt)\s*$/i, '')
-    .trim();
+    .replace(/\s+(?:points|three-pointers|3-pointers|3pt)\s*$/i, '')).trim();
   const type = /^KXNBA3PT-/.test(market.ticker || '') ? 'threes' : /^KXNBAPTS-/.test(market.ticker || '') ? 'points' : '';
   if (!type || !player) return null;
   return { ...market, player, type, line: lineMatch ? Number(lineMatch[1]) : null, athleteId: market.athleteId || market.playerId || market.athlete_id || null };
